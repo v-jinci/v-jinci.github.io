@@ -134,15 +134,16 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v20：
-       v19 只记住了宽度，Sveltia 重渲染卸载卡片后，位置兜底写死为 'c'，
-       导致左/右环绕在后台预览永远不生效（前台因 HTML 带 ?f= 所以正常）。
-       v20 把位置 c/l/r/auto 与宽度一起记住，并在卡片消失后继续使用。
-       原有 v14/v17/v18/v19 逻辑全部保留。 */
+    /* 图片排版预览 v21：
+       v20 已记住位置，但现场截图显示选了「左对齐」徽标仍是 c ——
+       因为位置字段是单选按钮组，readCard 把第一个 radio（c）当值读了，
+       400ms 轮询又把它写回记忆，覆盖了选中的 l。
+       v21 改为只取选中项（checked），并忽略未选中 radio 的输入事件。
+       原有 v14/v17/v18/v19/v20 逻辑全部保留。 */
     (function () {
-      var VER = 'v20';
+      var VER = 'v21';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v20';
+      styleEl.id = 'wb-img-force-style-v21';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -180,6 +181,8 @@
       /* v20：位置字段也要即时记住，否则卡片被 Sveltia 卸载后只能退回居中 */
       function isFloatInput(t) {
         if (!t || !/^(INPUT|SELECT|TEXTAREA)$/i.test(t.tagName || '')) return false;
+        // v21：单选组里未选中的项不算用户输入
+        if ((t.type === 'radio' || t.type === 'checkbox') && !t.checked) return false;
         var box = t.closest('[data-field-type], label, .field') || t.parentElement || t;
         var txt = (box.textContent || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.name || '');
         return /位置|环绕/.test(txt) && ['c', 'l', 'r', 'auto'].indexOf(t.value) >= 0;
@@ -268,7 +271,11 @@
           var box = inp.closest('[data-field-type], label, .field') || inp.parentElement || inp;
           var txt = (box.textContent || '') + ' ' + (inp.getAttribute('aria-label') || '') + ' ' + (inp.name || '');
           if (!w && /显示宽度/.test(txt)) w = validW(inp.value);
-          if (!f && /位置|环绕/.test(txt) && ['c', 'l', 'r', 'auto'].indexOf(inp.value) >= 0) f = inp.value;
+          // v21：位置是单选按钮组，必须取选中项，不能拿第一个 radio 的 value
+          if (!f && /位置|环绕/.test(txt)) {
+            var fv = (inp.type === 'radio' || inp.type === 'checkbox') ? (inp.checked ? inp.value : '') : inp.value;
+            if (['c', 'l', 'r', 'auto'].indexOf(fv) >= 0) f = fv;
+          }
           // v16：抓当前组件的图片文件名，供识别失败时按名字找回预览大图
           if (!key) {
             var k = fileNameOf(inp.value);
@@ -374,8 +381,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v20');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v20'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v21');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v21'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
