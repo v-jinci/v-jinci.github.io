@@ -134,18 +134,16 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v18：
-       v17 的遗留问题：Sveltia 重渲染时会卸载组件卡片、并把预览图换成 blob 图，
-       同时清掉 data-wb-img / class / ?w= / style —— 这时既读不到字段宽度，
-       也认不出哪张是组件图（诊断报告实测：卡片 0、输入框 0、3 张图全无标记）。
-       v18 增加两条兜底：
-       ① 用户输入宽度时立即按文章路径记住，卡片消失后仍用最后一次输入值；
-       ② 仅在使用了记忆宽度的前提下，识别预览区里那张 svelte-1yaifwd 的 blob 图。
-       原有 v14/v17 的识别与应用逻辑完全保留，不影响正常路径。 */
+    /* 图片排版预览 v19：
+       v18 已能记住宽度并认到 blob 图，但现场徽标「组件图1|已应用1|宽[0px]」
+       证明它认到的是左侧上传控件里的缩略图（计算宽 0px），右侧正文大图没被处理。
+       v19 收紧 blob 图识别：只要正文预览区里的图（父级 P 或 div.preview），
+       排除左侧字段的 .drop-target / .field-wrapper / section.field / .tile。
+       原有 v14/v17/v18 逻辑全部保留，不影响其他尺寸。 */
     (function () {
-      var VER = 'v18';
+      var VER = 'v19';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v18';
+      styleEl.id = 'wb-img-force-style-v19';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -176,6 +174,18 @@
         var txt = (box.textContent || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.name || '');
         return /显示宽度/.test(txt);
       }
+      /* v19：只认右侧正文预览里的 blob 图；左侧上传控件缩略图一律排除。
+         诊断实测：正文大图父级是 <P>，祖先含 div.preview；
+         左侧缩略图在 .drop-target / .field-wrapper / section.field / .tile 内。 */
+      function isBlobPreview(img) {
+        var s = String((img.getAttribute && img.getAttribute('src')) || '');
+        if (!/^blob:/i.test(s) || img.naturalWidth <= 0) return false;
+        if (img.closest && (img.closest('.drop-target') || img.closest('.field-wrapper') ||
+            img.closest('section.field') || img.closest('.tile'))) return false;
+        var p = img.parentElement;
+        if (p && /^P$/i.test(p.tagName || '')) return true;
+        return !!(img.closest && img.closest('div.preview') && !img.closest('.tile'));
+      }
       /* v16 兜底：从输入框里提取图片文件名（如 /img/1111y.png → 1111y.png）。
          用于 Sveltia 清洗掉 data-wb-img / ?w= 后，仍能按文件名在预览区找回大图。 */
       function fileNameOf(v) {
@@ -202,11 +212,8 @@
         if (/\bwidth\s*:\s*\d{1,4}(?:\.\d+)?(?:%|px)/i.test(st) && /max-width\s*:\s*100%/i.test(st)) return true;
         var s = String(img.getAttribute('src') || '');
         if (/[?#&]w=[0-9]{1,4}(?:%25|%|px)/i.test(s) || /[?#&]f=(?:c|l|r|auto)(?:[&#]|$)/i.test(s)) return true;
-        // v18：Sveltia 把组件预览图换成 blob 图，class 只剩 svelte-1yaifwd，
-        // src/style/data 全被清掉。只在记住了用户输入宽度时才认它，避免误伤其它图片控件。
-        if (lastW && /^blob:/i.test(s) &&
-            /(^|\s)svelte-1yaifwd(\s|$)/.test(String(img.className || '')) &&
-            img.naturalWidth > 0 && !(img.closest && img.closest('.drop-target'))) return true;
+        // v19：只在记住了宽度时，认右侧正文预览里的 blob 大图（排除左侧缩略图）
+        if (lastW && isBlobPreview(img)) return true;
         return false;
       }
       function decl(w, f) {
@@ -351,12 +358,22 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v18');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v18'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v19');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v19'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
 
+        // v19：记录实际命中的目标，便于下次一眼看出认到的是左侧缩略图还是右侧大图
+        window.__wbImgTargets = comps.map(function (im) {
+          return {
+            parent: im.parentElement ? im.parentElement.tagName : '',
+            tile: !!(im.closest && im.closest('.tile')),
+            field: !!(im.closest && (im.closest('.drop-target') || im.closest('.field-wrapper') || im.closest('section.field'))),
+            src: String(im.getAttribute('src') || '').slice(0, 80),
+            width: im.style ? im.style.width : ''
+          };
+        });
         window.__wbImgPreview = live;
         setBadge('🖼 ' + VER + '｜字段 ' + (live.w || '未读到') + '｜组件图 ' + comps.length + '｜已应用 ' + applied + '｜宽[' + widths.slice(0, 3).join(',') + ']');
       }
