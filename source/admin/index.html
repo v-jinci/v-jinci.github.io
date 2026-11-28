@@ -134,10 +134,10 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v12：恢复 v7 已验证机制（CSS 规则按文件名锁死 + 从 src 的 #w= 读尺寸）。
+    /* 图片排版预览 v13：恢复 v7 完整机制（?w= 地址参数 + CSS 规则）（CSS 规则按文件名锁死 + 从 src 的 #w= 读尺寸）。
        尺寸走 URL 片段，能穿过编辑器清洗又不触发重新下载。 */
     (function () {
-      var VER = 'v12';
+      var VER = 'v13';
       var styleEl = document.createElement('style');
       styleEl.id = 'wb-img-force-style';
       (document.head || document.documentElement).appendChild(styleEl);
@@ -265,8 +265,21 @@
             }
           } catch (e) {}
         });
+        // 诊断：按文件名命中几张、各自实际宽度（含组件卡片内的预览大图）
+        var hitN = 0, widths = [];
+        if (live.key) {
+          document.querySelectorAll('img[src]').forEach(function (im) {
+            if (keyOf(im.getAttribute('src')).indexOf(live.key) < 0) return;
+            hitN++;
+            try {
+              var cw = (im.ownerDocument.defaultView || window).getComputedStyle(im).width;
+              widths.push(cw);
+            } catch (e) {}
+          });
+        }
         window.__wbImgPreview = live;
-        setBadge('🖼 预览宽度 ' + VER + '｜字段 ' + (live.w || '未读到') + '｜已应用 ' + applied + ' 张｜现宽 ' + (firstW || '-') + (live.key ? '｜' + live.key.slice(0, 12) : ''));
+        setBadge('🖼 ' + VER + '｜' + (live.w || '未读到') + '｜CSS ' + (live.key && live.w ? '已注入' : '未注入') +
+          '｜命中 ' + hitN + '｜宽[' + widths.slice(0, 3).join(',') + ']' + (live.key ? '｜' + live.key.slice(0, 12) : ''));
         lastLive = sig;
       }
       function onChange(e) {
@@ -1674,17 +1687,17 @@
         d = d || {};
         // src 来自 image widget（上传/图库），srcText 是手填兜底；两者取其一
         var raw = d.src || d.srcText || '';
-        // 【v12】尺寸用 URL 片段（#）传递：能穿过编辑器清洗，又不触发重新下载。
+        // 先剥掉旧参数，得到干净原图地址，再用 ?w= 拼新尺寸。
         var base = imgBaseSrc(raw) || '/img/example.png';
         var w = String(d.width || '').trim();
         var f = d.float || 'c';
-        // 【v12 关键】尺寸写进 URL 片段（#w=5%25&f=c）：
-        // 片段是 src 的一部分，能穿过 Sveltia 的 DOMPurify 清洗到达右侧预览图；
-        // 浏览器不会把片段发给服务器，改尺寸零下载 → 既准又快。
+        // 【v13 关键】尺寸写回地址参数 ?w=5%25&f=c（恢复 v7 已验证机制）。
+        // v12 曾用 #w= 片段求"改尺寸零下载"，但改片段不触发浏览器重渲染，
+        // Sveltia 一直显示旧图 → 大小不变。的地址参数会强制预览图按新宽度重绘。
         var extra = [];
         if (w) extra.push('w=' + encodeURIComponent(w));
         if (f && f !== 'auto') extra.push('f=' + f);
-        var src = base + (extra.length ? '#' + extra.join('&') : '');
+        var src = base + (extra.length ? (base.indexOf('?') >= 0 ? '&' : '?') + extra.join('&') : '');
         var attrs = {
           'data-wb-img': '1', 'data-wb-w': w, 'data-wb-f': f,
           'src': src, 'alt': d.alt || ''
