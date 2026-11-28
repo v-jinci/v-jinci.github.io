@@ -134,15 +134,15 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v14：
+    /* 图片排版预览 v15：
        根因修复：v13 用「文件名模糊匹配」定位图片，命中了上传控件的缩略图（临时名），
        CSS 规则把缩略图缩小导致它消失，而真正的大图因文件名不匹配被跳过 → 保持全尺寸。
        v14 改为按「组件图标记」定位：只处理带 data-wb-img / wb-img-prev 或 src 带 ?w= 参数的图，
        绝不碰上传控件缩略图；字段宽度应用到所有组件图，不再依赖文件名相等。 */
     (function () {
-      var VER = 'v14';
+      var VER = 'v15';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v14';
+      styleEl.id = 'wb-img-force-style-v15';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -240,6 +240,16 @@
       }
       function apply() {
         var live = readLive();
+        // 【v15 加固】若字段没读到，兜底从组件图自身的 data 属性读尺寸（不再依赖 src 的 ?w=）
+        if (!live.w) {
+          var found = null;
+          document.querySelectorAll('img[data-wb-img], img.wb-img-prev').forEach(function (im) {
+            if (found) return;
+            var dw = validW((im.getAttribute('data-wb-w') || '').trim());
+            if (dw) found = { w: dw, f: (im.getAttribute('data-wb-f') || 'c').trim() || 'c' };
+          });
+          if (found) live = found;
+        }
         // 主文档 + 所有同源 iframe（Sveltia 预览面板可能是 iframe）
         var docs = [document];
         [].slice.call(document.querySelectorAll('iframe')).forEach(function (fr) {
@@ -254,8 +264,11 @@
         var applied = 0, widths = [];
         comps.forEach(function (img) {
           var q = fromSrc(img);
-          var w = live.w || q.w;
-          var f = live.f || q.f || 'c';
+          // v15：字段宽度 > 图自身 data 属性 > src 参数（兼容老文章）
+          var dw = validW((img.getAttribute('data-wb-w') || '').trim());
+          var df = (img.getAttribute('data-wb-f') || '').trim();
+          var w = live.w || dw || q.w;
+          var f = live.f || df || q.f || 'c';
           if (!w) return;
           try {
             styleImg(img, w, f);
@@ -281,8 +294,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v14');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v14'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v15');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v15'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
@@ -1698,17 +1711,16 @@
         d = d || {};
         // src 来自 image widget（上传/图库），srcText 是手填兜底；两者取其一
         var raw = d.src || d.srcText || '';
-        // 先剥掉旧参数，得到干净原图地址，再用 ?w= 拼新尺寸。
+        // 【v15】src 保持纯净，不再拼 ?w=/&f= 尺寸参数。
+        // v14 起预览已改为按 data-wb-img 标记定位 + 事件驱动立即应用宽度 + CSS 规则兜底，
+        // 宽度应用不再依赖「地址变化触发重绘」。去掉地址参数后，改尺寸不换 URL →
+        // 浏览器不再重新下载整张图（GitHub Pages 链路实测仅 6~10KB/s，这是"换尺寸要等"的根因）。
+        // 尺寸/对齐照旧写在 data-wb-w / data-wb-f 与 inline style 里，
+        // imgFrom（读回组件）与前台 wb-post.js 都优先读这些属性，功能不受影响。
         var base = imgBaseSrc(raw) || '/img/example.png';
         var w = String(d.width || '').trim();
         var f = d.float || 'c';
-        // 【v13 关键】尺寸写回地址参数 ?w=5%25&f=c（恢复 v7 已验证机制）。
-        // v12 曾用 #w= 片段求"改尺寸零下载"，但改片段不触发浏览器重渲染，
-        // Sveltia 一直显示旧图 → 大小不变。的地址参数会强制预览图按新宽度重绘。
-        var extra = [];
-        if (w) extra.push('w=' + encodeURIComponent(w));
-        if (f && f !== 'auto') extra.push('f=' + f);
-        var src = base + (extra.length ? (base.indexOf('?') >= 0 ? '&' : '?') + extra.join('&') : '');
+        var src = base;
         var attrs = {
           'data-wb-img': '1', 'data-wb-w': w, 'data-wb-f': f,
           'src': src, 'alt': d.alt || ''
