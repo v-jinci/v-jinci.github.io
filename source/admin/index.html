@@ -134,15 +134,15 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v14：
+    /* 图片排版预览 v16：
        根因修复：v13 用「文件名模糊匹配」定位图片，命中了上传控件的缩略图（临时名），
        CSS 规则把缩略图缩小导致它消失，而真正的大图因文件名不匹配被跳过 → 保持全尺寸。
        v14 改为按「组件图标记」定位：只处理带 data-wb-img / wb-img-prev 或 src 带 ?w= 参数的图，
        绝不碰上传控件缩略图；字段宽度应用到所有组件图，不再依赖文件名相等。 */
     (function () {
-      var VER = 'v14';
+      var VER = 'v16';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v14';
+      styleEl.id = 'wb-img-force-style-v16';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -152,6 +152,12 @@
       function validW(w) {
         w = String(w == null ? '' : w).trim();
         return /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w) ? w : '';
+      }
+      /* v16 兜底：从输入框里提取图片文件名（如 /img/1111y.png → 1111y.png）。
+         用于 Sveltia 清洗掉 data-wb-img / ?w= 后，仍能按文件名在预览区找回大图。 */
+      function fileNameOf(v) {
+        var m = String(v || '').match(/([^\/?#]+\.(?:png|jpe?g|gif|webp|avif|svg|bmp))(?:[?#]|$)/i);
+        return m ? m[1] : '';
       }
       function esc(s) { return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
       function keyOf(src) {
@@ -191,15 +197,20 @@
       }
       function readCard(card) {
         if (!card) return null;
-        var w = '', f = '';
+        var w = '', f = '', key = '';
         card.querySelectorAll('input, select, textarea').forEach(function (inp) {
           if (inp.type === 'file') return;
           var box = inp.closest('[data-field-type], label, .field') || inp.parentElement || inp;
           var txt = (box.textContent || '') + ' ' + (inp.getAttribute('aria-label') || '') + ' ' + (inp.name || '');
           if (!w && /显示宽度/.test(txt)) w = validW(inp.value);
           if (!f && /位置|环绕/.test(txt) && ['c', 'l', 'r', 'auto'].indexOf(inp.value) >= 0) f = inp.value;
+          // v16：抓当前组件的图片文件名，供识别失败时按名字找回预览大图
+          if (!key) {
+            var k = fileNameOf(inp.value);
+            if (k) key = k;
+          }
         });
-        return w ? { w: w, f: f || 'c' } : null;
+        return w ? { w: w, f: f || 'c', key: key } : null;
       }
       function readLive() {
         var card = activeCard && activeCard.isConnected ? activeCard : null;
@@ -250,6 +261,19 @@
           [].slice.call(d.querySelectorAll('img')).forEach(function (im) { if (isCompImg(im)) comps.push(im); });
         });
 
+        // v16 兜底：若一张都没识别到（Sveltia 清洗了 data-wb-img / ?w=），
+        // 用当前卡片里的文件名去预览区找回大图——但排除组件卡片内的缩略图，绝不再误伤。
+        if (!comps.length && live.key) {
+          docs.forEach(function (d) {
+            [].slice.call(d.querySelectorAll('img')).forEach(function (im) {
+              if (comps.indexOf(im) >= 0) return;
+              if (im.closest('[data-component-name], [data-field-type], label')) return; // 卡片内缩略图，跳过
+              var s = String(im.getAttribute('src') || '');
+              if (s.indexOf(live.key) >= 0) comps.push(im);
+            });
+          });
+        }
+
         // ① 每张组件图：优先用字段宽度（保证与输入实时一致），否则用图自身参数
         var applied = 0, widths = [];
         comps.forEach(function (img) {
@@ -281,8 +305,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v14');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v14'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v16');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v16'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
