@@ -134,17 +134,17 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v23：
-       用户反馈两个问题：① 改一次要 30 秒 —— v18 把 style 加进 MutationObserver，
-       脚本自己写 style 又触发 apply，形成自激循环；
-       ② 改 A 的对齐，B 也跟着变 —— 之前的逻辑把最后一次输入套到所有组件图。
-       v23 移除 style 监听，并按卡片里的 blob/文件名锁定"当前编辑的那张图"，
-       其它图用各自的 ?w=/?f= 标记。
-       原有 v14/v17/v18/v19/v20/v21/v22 逻辑全部保留。 */
+    /* 图片排版预览 v24：
+       v23 已修好预览实时性与多图串改，但徽标「位置 X」慢一拍：
+       事件监听在捕获阶段读位置，早于 Svelte 更新 aria-checked/class，
+       第一次点击读到旧状态（c），第二次才对。
+       v24 在事件后延后一个 tick 从当前 DOM 重新读位置，只纠正 lastF 与徽标，
+       预览样式逻辑完全不动。
+       原有 v14/v17/v18/v19/v20/v21/v22/v23 逻辑全部保留。 */
     (function () {
-      var VER = 'v23';
+      var VER = 'v24';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v23';
+      styleEl.id = 'wb-img-force-style-v24';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -207,6 +207,39 @@
           }
         }
         return '';
+      }
+      /* v24：从当前 DOM（不是事件目标）读取当前卡片里选中的位置值。
+         事件监听在捕获阶段触发时，Svelte 还没更新 aria-checked/class，
+         所以延后一个 tick 用这个函数重读，纠正徽标的「位置 X」。 */
+      function floatFromDom() {
+        var card = activeCard && activeCard.isConnected ? activeCard : null;
+        if (!card && document.activeElement) card = cardOf(document.activeElement);
+        if (!card) {
+          var cards = [].slice.call(document.querySelectorAll('[data-component-name]'))
+            .filter(function (c) { return /显示宽度/.test(c.textContent || ''); });
+          card = cards[cards.length - 1] || null;
+        }
+        if (!card) return '';
+        var found = '';
+        [].slice.call(card.querySelectorAll('input, select, button, [data-value]')).forEach(function (el) {
+          if (found) return;
+          var box = el.closest('[data-field-type], label, .field') || el.parentElement || el;
+          var txt = (box.textContent || '') + ' ' + (el.getAttribute && (el.getAttribute('aria-label') || '')) + ' ' + (el.name || '');
+          if (!/位置|环绕/.test(txt)) return;
+          var on = true;
+          if (el.type === 'radio' || el.type === 'checkbox') on = !!el.checked;
+          else if (el.getAttribute) {
+            if (el.getAttribute('aria-checked') === 'false') on = false;
+            if (/unchecked/.test(String(el.className || ''))) on = false;
+          }
+          if (!on) return;
+          var vals = [el.value, el.getAttribute && el.getAttribute('data-value')];
+          for (var k = 0; k < vals.length; k++) {
+            var v = String(vals[k] || '');
+            if (['c', 'l', 'r', 'auto'].indexOf(v) >= 0) { found = v; return; }
+          }
+        });
+        return found;
       }
       /* v19：只认右侧正文预览里的 blob 图；左侧上传控件缩略图一律排除。
          诊断实测：正文大图父级是 <P>，祖先含 div.preview；
@@ -429,8 +462,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v23');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v23'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v24');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v24'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
@@ -449,6 +482,18 @@
         setBadge('🖼 ' + VER + '｜字段 ' + (live.w || '未读到') + '｜位置 ' + (live.f || '-') + '｜组件图 ' + comps.length + '｜已应用 ' + applied + '｜宽[' + widths.slice(0, 3).join(',') + ']');
       }
 
+      /* v24：捕获阶段读到的是 Svelte 更新前的旧位置，延后一个 tick 从当前 DOM 重读，
+         纠正徽标的「位置 X」。只读位置、只在变化时 apply，预览样式逻辑不动。 */
+      var posTimer = null;
+      function schedulePosRecheck() {
+        if (posTimer) clearTimeout(posTimer);
+        posTimer = setTimeout(function () {
+          posTimer = null;
+          var nf = floatFromDom();
+          if (nf && nf !== lastF) { saveLastW(lastW, nf); apply(); }
+        }, 0);
+      }
+
       ['input', 'change', 'focusin', 'click'].forEach(function (ev) {
         document.addEventListener(ev, function (e) {
           // v22：卡片可能已被 Sveltia 卸载，宽度/位置都直接从事件目标取
@@ -459,6 +504,8 @@
           // v23：记下当前编辑的是哪张图，避免串改其它图片
           captureTarget(e.target);
           apply();
+          // v24：延后重读位置，修正徽标慢一拍
+          schedulePosRecheck();
         }, true);
       });
       var mo = new MutationObserver(function () { apply(); });
