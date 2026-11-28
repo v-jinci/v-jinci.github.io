@@ -134,16 +134,17 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v22：
-       v21 改为取 checked 后用户选左对齐仍显示 c —— 说明 Svelte 单选控件
-       不一定暴露原生 checked/value。v22 彻底改为从事件目标取值：
-       兼容原生 radio/select 和自定义按钮的 data-value / aria-checked，
-       并且 readCard 不再覆盖已捕获的位置。
-       原有 v14/v17/v18/v19/v20/v21 逻辑全部保留。 */
+    /* 图片排版预览 v23：
+       用户反馈两个问题：① 改一次要 30 秒 —— v18 把 style 加进 MutationObserver，
+       脚本自己写 style 又触发 apply，形成自激循环；
+       ② 改 A 的对齐，B 也跟着变 —— 之前的逻辑把最后一次输入套到所有组件图。
+       v23 移除 style 监听，并按卡片里的 blob/文件名锁定"当前编辑的那张图"，
+       其它图用各自的 ?w=/?f= 标记。
+       原有 v14/v17/v18/v19/v20/v21/v22 逻辑全部保留。 */
     (function () {
-      var VER = 'v22';
+      var VER = 'v23';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v22';
+      styleEl.id = 'wb-img-force-style-v23';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -278,6 +279,23 @@
       }
       /* 只认「当前正在编辑」的图片组件，避免多个组件时互相串值 */
       var activeCard = null;
+      /* v23：记录当前正在编辑的那张图的 blob 地址/文件名，
+         避免把 A 的宽度/位置套到 B 上。 */
+      var targetBlob = '', targetKey = '';
+      function captureTarget(t) {
+        var card = cardOf(t) || (t && t.closest && t.closest('[data-component-name]'));
+        if (!card) return;
+        [].slice.call(card.querySelectorAll('input')).forEach(function (inp) {
+          var v = String(inp.value || '');
+          if (/^blob:/i.test(v)) targetBlob = v;
+          var k = fileNameOf(v);
+          if (k) targetKey = k;
+        });
+        [].slice.call(card.querySelectorAll('img')).forEach(function (im) {
+          var s = String(im.getAttribute('src') || '');
+          if (/^blob:/i.test(s)) targetBlob = s;
+        });
+      }
       function cardOf(el) {
         if (!el || !el.closest) return null;
         var c = el.closest('[data-component-name]');
@@ -372,15 +390,23 @@
           });
         }
 
-        // ① 每张组件图：优先用字段宽度（保证与输入实时一致），否则用图自身参数
+        // ① 每张组件图：v23 只把当前输入应用到"正在编辑的那张图"，
+        //    其它图继续用各自 HTML 里的 ?w=/?f= 标记，不再被 A 的设置串改。
         var applied = 0, widths = [];
         comps.forEach(function (img) {
           var q = fromSrc(img);
-          var w = live.w || q.w;
-          var f = normF(live.f || q.f || 'c', w);
+          var abs = String(img.src || img.getAttribute('src') || '');
+          var raw = String(img.getAttribute('src') || '');
+          var isTarget = targetBlob
+            ? (abs === targetBlob || raw === targetBlob)
+            : (targetKey ? (abs.indexOf(targetKey) >= 0 || raw.indexOf(targetKey) >= 0) : true);
+          var w = (isTarget && live.w) ? live.w : q.w;
+          var f = normF((isTarget && live.f) ? live.f : (q.f || 'c'), w);
           if (!w) return;
           try {
             styleImg(img, w, f);
+            if (isTarget && live.w) { try { img.classList.add('wb-live-target'); } catch (e) {} }
+            else { try { img.classList.remove('wb-live-target'); } catch (e) {} }
             applied++;
             var rr = img.getBoundingClientRect && img.getBoundingClientRect();
             if (rr && rr.width > 2) {
@@ -393,9 +419,9 @@
         // ② CSS 规则：只针对组件图标记，绝不再用文件名模糊匹配（那会误伤缩略图）。
         //    主文档注入一份；每个同源 iframe 也注入一份（样式在 iframe 内才生效）。
         var rules = [];
+        // v23：只给"当前目标图"注入规则，绝不再让所有组件图一起变
         if (live.w) {
-          rules.push('img[data-wb-img]{' + decl(live.w, normF(live.f || 'c', live.w)) + '}');
-          rules.push('img.wb-img-prev{' + decl(live.w, normF(live.f || 'c', live.w)) + '}');
+          rules.push('img.wb-live-target{' + decl(live.w, normF(live.f || 'c', live.w)) + '}');
         }
         var css = rules.join('\n');
         if (css !== lastCss) {
@@ -403,8 +429,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v22');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v22'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v23');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v23'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
@@ -430,13 +456,16 @@
           var ef = floatFromEvent(e.target);
           if (ef) saveLastW(lastW, ef);
           if (cardOf(e.target)) activeCard = cardOf(e.target);
+          // v23：记下当前编辑的是哪张图，避免串改其它图片
+          captureTarget(e.target);
           apply();
         }, true);
       });
       var mo = new MutationObserver(function () { apply(); });
       mo.observe(document.documentElement, {
         childList: true, subtree: true,
-        attributes: true, attributeFilter: ['src', 'style', 'data-wb-w', 'data-wb-f']
+        // v23：绝不能监听 style —— 脚本自己写 style 会再次触发 apply，形成自激循环
+        attributes: true, attributeFilter: ['src', 'data-wb-w', 'data-wb-f']
       });
       setInterval(apply, 400);
       apply();
