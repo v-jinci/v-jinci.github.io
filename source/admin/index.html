@@ -134,16 +134,16 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v21：
-       v20 已记住位置，但现场截图显示选了「左对齐」徽标仍是 c ——
-       因为位置字段是单选按钮组，readCard 把第一个 radio（c）当值读了，
-       400ms 轮询又把它写回记忆，覆盖了选中的 l。
-       v21 改为只取选中项（checked），并忽略未选中 radio 的输入事件。
-       原有 v14/v17/v18/v19/v20 逻辑全部保留。 */
+    /* 图片排版预览 v22：
+       v21 改为取 checked 后用户选左对齐仍显示 c —— 说明 Svelte 单选控件
+       不一定暴露原生 checked/value。v22 彻底改为从事件目标取值：
+       兼容原生 radio/select 和自定义按钮的 data-value / aria-checked，
+       并且 readCard 不再覆盖已捕获的位置。
+       原有 v14/v17/v18/v19/v20/v21 逻辑全部保留。 */
     (function () {
-      var VER = 'v21';
+      var VER = 'v22';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v21';
+      styleEl.id = 'wb-img-force-style-v22';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -179,13 +179,33 @@
         return /显示宽度/.test(txt);
       }
       /* v20：位置字段也要即时记住，否则卡片被 Sveltia 卸载后只能退回居中 */
-      function isFloatInput(t) {
-        if (!t || !/^(INPUT|SELECT|TEXTAREA)$/i.test(t.tagName || '')) return false;
-        // v21：单选组里未选中的项不算用户输入
-        if ((t.type === 'radio' || t.type === 'checkbox') && !t.checked) return false;
+      /* v22：直接从事件目标（含子元素）取位置值，不依赖 readCard 遍历单选组。
+         兼容原生 radio/select，也兼容 Svelte 自定义按钮（data-value / aria-checked）。 */
+      function floatFromEvent(t) {
+        if (!t || !t.closest) return '';
         var box = t.closest('[data-field-type], label, .field') || t.parentElement || t;
-        var txt = (box.textContent || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.name || '');
-        return /位置|环绕/.test(txt) && ['c', 'l', 'r', 'auto'].indexOf(t.value) >= 0;
+        var txt = (box.textContent || '') + ' ' + (t.getAttribute && (t.getAttribute('aria-label') || '')) + ' ' + (t.name || '');
+        if (!/位置|环绕/.test(txt)) return '';
+        var cands = [t];
+        if (t.querySelectorAll) {
+          [].slice.call(t.querySelectorAll('input, select, button, [data-value]')).forEach(function (x) { cands.push(x); });
+        }
+        for (var i = 0; i < cands.length; i++) {
+          var el = cands[i];
+          var on = true;
+          if (el.type === 'radio' || el.type === 'checkbox') on = !!el.checked;
+          else if (el.getAttribute) {
+            if (el.getAttribute('aria-checked') === 'false') on = false;
+            if (/unchecked/.test(String(el.className || ''))) on = false;
+          }
+          if (!on) continue;
+          var vals = [el.value, el.getAttribute && el.getAttribute('data-value')];
+          for (var k = 0; k < vals.length; k++) {
+            var v = String(vals[k] || '');
+            if (['c', 'l', 'r', 'auto'].indexOf(v) >= 0) return v;
+          }
+        }
+        return '';
       }
       /* v19：只认右侧正文预览里的 blob 图；左侧上传控件缩略图一律排除。
          诊断实测：正文大图父级是 <P>，祖先含 div.preview；
@@ -295,7 +315,9 @@
         if (card) {
           var v = readCard(card);
           if (v) {
-            saveLastW(v.w || '', v.f || '');
+            // v22：位置以事件目标捕获的值为准，不让 readCard 的 radio 遍历覆盖
+            v.f = lastF || v.f || 'c';
+            saveLastW(v.w || '', v.f);
             return v;
           }
         }
@@ -381,8 +403,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v21');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v21'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v22');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v22'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
@@ -403,9 +425,10 @@
 
       ['input', 'change', 'focusin', 'click'].forEach(function (ev) {
         document.addEventListener(ev, function (e) {
-          // v20：卡片可能已被 Sveltia 卸载，直接从事件目标记住宽度和位置
+          // v22：卡片可能已被 Sveltia 卸载，宽度/位置都直接从事件目标取
           if (isWidthInput(e.target)) saveLastW(validW(e.target.value), lastF);
-          if (isFloatInput(e.target)) saveLastW(lastW, e.target.value);
+          var ef = floatFromEvent(e.target);
+          if (ef) saveLastW(lastW, ef);
           if (cardOf(e.target)) activeCard = cardOf(e.target);
           apply();
         }, true);
