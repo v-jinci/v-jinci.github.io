@@ -134,20 +134,25 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v13：恢复 v7 完整机制（?w= 地址参数 + CSS 规则）（CSS 规则按文件名锁死 + 从 src 的 #w= 读尺寸）。
-       尺寸走 URL 片段，能穿过编辑器清洗又不触发重新下载。 */
+    /* 图片排版预览 v14：
+       根因修复：v13 用「文件名模糊匹配」定位图片，命中了上传控件的缩略图（临时名），
+       CSS 规则把缩略图缩小导致它消失，而真正的大图因文件名不匹配被跳过 → 保持全尺寸。
+       v14 改为按「组件图标记」定位：只处理带 data-wb-img / wb-img-prev 或 src 带 ?w= 参数的图，
+       绝不碰上传控件缩略图；字段宽度应用到所有组件图，不再依赖文件名相等。 */
     (function () {
-      var VER = 'v13';
+      var VER = 'v14';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style';
+      styleEl.id = 'wb-img-force-style-v14';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
       badge.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:7px 11px;border-radius:7px;background:#1d4ed8;color:#fff;font:12px/1.4 sans-serif;box-shadow:0 2px 10px #0005;pointer-events:none;display:block';
-      badge.textContent = '🖼 图片预览脚本 ' + VER + ' 已加载（等待组件…）';
       (document.body || document.documentElement).appendChild(badge);
 
-      function validW(w) { w = String(w == null ? '' : w).trim(); return /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w) ? w : ''; }
+      function validW(w) {
+        w = String(w == null ? '' : w).trim();
+        return /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w) ? w : '';
+      }
       function esc(s) { return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
       function keyOf(src) {
         src = String(src || '').split(/[?#]/)[0];
@@ -155,31 +160,34 @@
         try { k = decodeURIComponent(k); } catch (e) {}
         return k;
       }
-      function floatCss(f) {
-        if (f === 'c') return 'display:block!important;float:none!important;margin:10px auto!important;';
-        if (f === 'l') return 'display:block!important;float:left!important;margin:6px 18px 14px 0!important;';
-        if (f === 'r') return 'display:block!important;float:right!important;margin:6px 0 14px 18px!important;';
-        return '';
+      /* 是不是「图片排版组件生成的图」：带标记、带 class、或 src 带尺寸参数。
+         上传控件的缩略图三者都没有 → 绝不会被误伤。 */
+      function isCompImg(img) {
+        if (img.hasAttribute('data-wb-img')) return true;
+        if (/(^|\s)wb-img-prev(\s|$)/.test(String(img.className || ''))) return true;
+        var s = String(img.getAttribute('src') || '');
+        return /[?#&]w=[0-9]{1,4}(?:%25|%|px)/i.test(s) || /[?#&]f=(?:c|l|r|auto)(?:[&#]|$)/i.test(s);
       }
-      function decl(w, f) { return 'width:' + w + '!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;height:auto!important;' + floatCss(f); }
+      function decl(w, f) {
+        var s = 'width:' + w + '!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;height:auto!important;display:block!important;';
+        if (f === 'c') s += 'float:none!important;margin:10px auto!important;';
+        else if (f === 'l') s += 'float:left!important;margin:6px 18px 14px 0!important;';
+        else if (f === 'r') s += 'float:right!important;margin:6px 0 14px 18px!important;';
+        return s;
+      }
       function fromSrc(img) {
-        var m = (img.getAttribute('src') || '').match(/[?#&]w=([0-9]{1,4}(?:\.[0-9]+)?)(%25|%|px)?/i);
+        var src = String(img.getAttribute('src') || '');
+        var m = src.match(/[?#&]w=([0-9]{1,4}(?:\.[0-9]+)?)(%25|%|px)?/i);
         var w = m ? m[1] + ((m[2] || '').toLowerCase() === 'px' ? 'px' : '%') : '';
-        var n = (img.getAttribute('src') || '').match(/[?#&]f=([a-z]+)/i);
-        return { w: validW(w), f: n ? n[1] : 'c' };
+        var n = src.match(/[?#&]f=([a-z]+)/i);
+        return { w: validW(w), f: n ? n[1] : '' };
       }
-
-      /* 只认「当前正在编辑」的图片组件，避免多个组件时一直读第一个 */
+      /* 只认「当前正在编辑」的图片组件，避免多个组件时互相串值 */
       var activeCard = null;
       function cardOf(el) {
         if (!el || !el.closest) return null;
         var c = el.closest('[data-component-name]');
         return (c && /显示宽度/.test(c.textContent || '')) ? c : null;
-      }
-      function keepActive(el) {
-        var c = cardOf(el);
-        if (c) activeCard = c;
-        return c;
       }
       function readCard(card) {
         if (!card) return null;
@@ -191,9 +199,7 @@
           if (!w && /显示宽度/.test(txt)) w = validW(inp.value);
           if (!f && /位置|环绕/.test(txt) && ['c', 'l', 'r', 'auto'].indexOf(inp.value) >= 0) f = inp.value;
         });
-        var key = '', th = card.querySelector('img[src]');
-        if (th) key = keyOf(th.getAttribute('src'));
-        return w ? { w: w, f: f || 'c', key: key } : null;
+        return w ? { w: w, f: f || 'c' } : null;
       }
       function readLive() {
         var card = activeCard && activeCard.isConnected ? activeCard : null;
@@ -207,91 +213,96 @@
           var v = readCard(card);
           if (v) return v;
         }
-        // 兜底：从预览图上已有的 ?w= / data-wb-w 读，绝不猜其它字段的百分比
-        var w = '';
-        document.querySelectorAll('img[data-wb-img]').forEach(function (im) {
-          if (!w) w = validW((im.getAttribute('data-wb-w') || '').trim()) || fromSrc(im).w;
+        // 兜底：从组件图自身的参数读，绝不猜其它字段的百分比
+        var found = null;
+        document.querySelectorAll('img').forEach(function (im) {
+          if (!found && isCompImg(im)) { var q = fromSrc(im); if (q.w) found = { w: q.w, f: q.f || 'c' }; }
         });
-        return { w: w, f: 'c', key: '' };
+        return found || { w: '', f: 'c' };
+      }
+      function styleImg(img, w, f) {
+        var s = img.style;
+        s.setProperty('width', w, 'important');
+        s.setProperty('min-width', '0', 'important');
+        s.setProperty('max-width', '100%', 'important');
+        s.setProperty('box-sizing', 'border-box', 'important');
+        s.setProperty('height', 'auto', 'important');
+        s.setProperty('display', 'block', 'important');
+        s.setProperty('float', f === 'l' ? 'left' : f === 'r' ? 'right' : 'none', 'important');
+        s.setProperty('margin', f === 'c' ? '10px auto' : f === 'l' ? '6px 18px 14px 0' : f === 'r' ? '6px 0 14px 18px' : '', 'important');
       }
 
-      var lastCss = '', applied = 0, lastLive = '', badgeText = '';
-      function ensureBadge() { if (document.body && badge.parentNode !== document.body) document.body.appendChild(badge); }
+      var lastCss = '', badgeText = '';
       function setBadge(t) {
-        if (t === badgeText) return;   // 必须幂等，否则改文本会触发 MutationObserver 自激
+        if (t === badgeText) return;
         badgeText = t;
-        if (badge.firstChild) badge.firstChild.nodeValue = t;
-        else badge.textContent = t;
+        badge.textContent = t;
       }
       function apply() {
-        ensureBadge();
         var live = readLive();
-        var sig = live.w + '|' + live.f + '|' + live.key;
-        var rules = [];
-        if (live.w && live.key) rules.push('img[src*="' + esc(live.key) + '"]{' + decl(live.w, live.f) + '}');
-        var css = rules.join('\n');
-        if (css !== lastCss) { lastCss = css; styleEl.textContent = css; }
+        // 主文档 + 所有同源 iframe（Sveltia 预览面板可能是 iframe）
+        var docs = [document];
+        [].slice.call(document.querySelectorAll('iframe')).forEach(function (fr) {
+          try { var d = fr.contentDocument; if (d && d.body) docs.push(d); } catch (e) {}
+        });
+        var comps = [];
+        docs.forEach(function (d) {
+          [].slice.call(d.querySelectorAll('img')).forEach(function (im) { if (isCompImg(im)) comps.push(im); });
+        });
 
-        applied = 0;
-        var firstW = '';
-        document.querySelectorAll('img').forEach(function (img) {
-          // 组件卡片里的缩略图会被写回正文，绝不改它
-          if (img.closest('[data-component-name], [data-component-path]')) return;
-          var src = img.getAttribute('src') || '';
-          var key = keyOf(src);
-          var w = '', f = 'c';
-          if (live.key && key === live.key && live.w) { w = live.w; f = live.f; }
-          else {
-            w = validW((img.getAttribute('data-wb-w') || '').trim());
-            f = (img.getAttribute('data-wb-f') || 'c').trim();
-            if (!w) { var q = fromSrc(img); w = q.w; f = q.f; }
-          }
+        // ① 每张组件图：优先用字段宽度（保证与输入实时一致），否则用图自身参数
+        var applied = 0, widths = [];
+        comps.forEach(function (img) {
+          var q = fromSrc(img);
+          var w = live.w || q.w;
+          var f = live.f || q.f || 'c';
           if (!w) return;
           try {
-            img.style.setProperty('width', w, 'important');
-            img.style.setProperty('min-width', '0', 'important');
-            img.style.setProperty('max-width', '100%', 'important');
-            img.style.setProperty('box-sizing', 'border-box', 'important');
-            img.style.setProperty('height', 'auto', 'important');
-            img.style.setProperty('display', 'block', 'important');
-            img.style.setProperty('float', f === 'l' ? 'left' : f === 'r' ? 'right' : 'none', 'important');
-            img.style.setProperty('margin', f === 'c' ? '10px auto' : f === 'l' ? '6px 18px 14px 0' : '6px 0 14px 18px', 'important');
+            styleImg(img, w, f);
             applied++;
-            if (!firstW) {
-              try {
-                var rr = img.getBoundingClientRect();
-                if (rr && rr.width > 2) firstW = (img.ownerDocument.defaultView || window).getComputedStyle(img).width;
-              } catch (e) {}
+            var rr = img.getBoundingClientRect && img.getBoundingClientRect();
+            if (rr && rr.width > 2) {
+              var win = img.ownerDocument && img.ownerDocument.defaultView ? img.ownerDocument.defaultView : window;
+              widths.push(win.getComputedStyle(img).width);
             }
           } catch (e) {}
         });
-        // 诊断：按文件名命中几张、各自实际宽度（含组件卡片内的预览大图）
-        var hitN = 0, widths = [];
-        if (live.key) {
-          document.querySelectorAll('img[src]').forEach(function (im) {
-            if (keyOf(im.getAttribute('src')).indexOf(live.key) < 0) return;
-            hitN++;
-            try {
-              var cw = (im.ownerDocument.defaultView || window).getComputedStyle(im).width;
-              widths.push(cw);
-            } catch (e) {}
+
+        // ② CSS 规则：只针对组件图标记，绝不再用文件名模糊匹配（那会误伤缩略图）。
+        //    主文档注入一份；每个同源 iframe 也注入一份（样式在 iframe 内才生效）。
+        var rules = [];
+        if (live.w) {
+          rules.push('img[data-wb-img]{' + decl(live.w, live.f || 'c') + '}');
+          rules.push('img.wb-img-prev{' + decl(live.w, live.f || 'c') + '}');
+        }
+        var css = rules.join('\n');
+        if (css !== lastCss) {
+          lastCss = css;
+          styleEl.textContent = css;
+          docs.forEach(function (d) {
+            if (d === document) return;
+            var e = d.getElementById('wb-img-force-style-v14');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v14'; (d.head || d.documentElement).appendChild(e); }
+            e.textContent = css;
           });
         }
+
         window.__wbImgPreview = live;
-        setBadge('🖼 ' + VER + '｜' + (live.w || '未读到') + '｜CSS ' + (live.key && live.w ? '已注入' : '未注入') +
-          '｜命中 ' + hitN + '｜宽[' + widths.slice(0, 3).join(',') + ']' + (live.key ? '｜' + live.key.slice(0, 12) : ''));
-        lastLive = sig;
+        setBadge('🖼 ' + VER + '｜字段 ' + (live.w || '未读到') + '｜组件图 ' + comps.length + '｜已应用 ' + applied + '｜宽[' + widths.slice(0, 3).join(',') + ']');
       }
-      function onChange(e) {
-        keepActive(e.target);
-        apply();
-      }
-      var mo = new MutationObserver(function () { apply(); });
-      mo.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'data-wb-w', 'data-wb-f', 'value', 'data-component-name'] });
+
       ['input', 'change', 'focusin', 'click'].forEach(function (ev) {
-        document.addEventListener(ev, onChange, true);
+        document.addEventListener(ev, function (e) {
+          if (cardOf(e.target)) activeCard = cardOf(e.target);
+          apply();
+        }, true);
       });
-      setInterval(apply, 120);
+      var mo = new MutationObserver(function () { apply(); });
+      mo.observe(document.documentElement, {
+        childList: true, subtree: true,
+        attributes: true, attributeFilter: ['src', 'data-wb-w', 'data-wb-f']
+      });
+      setInterval(apply, 400);
       apply();
     })();
   </script>
