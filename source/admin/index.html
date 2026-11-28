@@ -134,15 +134,15 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v16：
+    /* 图片排版预览 v17：
        根因修复：v13 用「文件名模糊匹配」定位图片，命中了上传控件的缩略图（临时名），
        CSS 规则把缩略图缩小导致它消失，而真正的大图因文件名不匹配被跳过 → 保持全尺寸。
        v14 改为按「组件图标记」定位：只处理带 data-wb-img / wb-img-prev 或 src 带 ?w= 参数的图，
        绝不碰上传控件缩略图；字段宽度应用到所有组件图，不再依赖文件名相等。 */
     (function () {
-      var VER = 'v16';
+      var VER = 'v17';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v16';
+      styleEl.id = 'wb-img-force-style-v17';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -171,6 +171,12 @@
       function isCompImg(img) {
         if (img.hasAttribute('data-wb-img')) return true;
         if (/(^|\s)wb-img-prev(\s|$)/.test(String(img.className || ''))) return true;
+        // v17 关键：Sveltia 字段变化后会用 DOMPurify 重渲染预览图，
+        // data-* / class / ?w= 都会被清掉，只有 style 里的 width 在白名单中保留。
+        // buildImg 写了 width + max-width:100% + height:auto，这是一组独有特征，
+        // 靠它识别被清洗后的组件图。
+        var st = String(img.getAttribute('style') || '');
+        if (/\bwidth\s*:\s*\d{1,4}(?:\.\d+)?(?:%|px)/i.test(st) && /max-width\s*:\s*100%/i.test(st)) return true;
         var s = String(img.getAttribute('src') || '');
         return /[?#&]w=[0-9]{1,4}(?:%25|%|px)/i.test(s) || /[?#&]f=(?:c|l|r|auto)(?:[&#]|$)/i.test(s);
       }
@@ -186,7 +192,13 @@
         var m = src.match(/[?#&]w=([0-9]{1,4}(?:\.[0-9]+)?)(%25|%|px)?/i);
         var w = m ? m[1] + ((m[2] || '').toLowerCase() === 'px' ? 'px' : '%') : '';
         var n = src.match(/[?#&]f=([a-z]+)/i);
-        return { w: validW(w), f: n ? n[1] : '' };
+        // v17：src 参数被清洗时，从 data-wb-w / style.width 兜底读宽度
+        if (!w) w = validW(img.getAttribute('data-wb-w'));
+        if (!w) {
+          var sm = String(img.getAttribute('style') || '').match(/\bwidth\s*:\s*(\d{1,4}(?:\.\d+)?(%|px))/i);
+          if (sm) w = validW(sm[1]);
+        }
+        return { w: w, f: n ? n[1] : (img.getAttribute('data-wb-f') || '') };
       }
       /* 只认「当前正在编辑」的图片组件，避免多个组件时互相串值 */
       var activeCard = null;
@@ -305,8 +317,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v16');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v16'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v17');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v17'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
