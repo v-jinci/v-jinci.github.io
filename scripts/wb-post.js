@@ -519,23 +519,9 @@ function splitLockAssets(html) {
   return rest;
 }
 
-/* ------------------------- v31：写作辅助组件不发布到前台 -------------------------
-   「🔖 文章内跳转目录」和「🔗 站内文章链接」是写作时用的辅助（帮作者在后台
-   快速跳到某段 / 某篇文章），跟「上一步下一步」一样只该在写作界面里出现。
-   之前它们被 toBlock 写进正文 HTML，发布后会出现在公开文章里。
-   这里在渲染时剥掉：文章源文件里的数据照常保留（后台重新打开还能编辑），
-   只是前台不输出。剥节点而不是改 toBlock，是为了不破坏后台预览与回读。 */
-function stripWritingAids(html) {
-  let out = String(html);
-  // 跳转目录：整块 <div data-wb-jump>...</div> 去掉
-  out = out.replace(/<div\b[^>]*\bdata-wb-jump\b[^>]*>[\s\S]*?<\/div>/gi, '');
-  // v32：站内链接改为 <div data-wb-postlink> 包多条，整块先剥掉（要在剥单个 <a> 之前）
-  out = out.replace(/<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>/gi, '');
-  // 站内文章链接（旧版结构）：单个 <a data-wb-postlink>...</a> 去掉；若它独占一个 <p>，连空 p 一起去掉
-  out = out.replace(/<p\b[^>]*>\s*<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>\s*<\/p>/gi, '');
-  out = out.replace(/<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/gi, '');
-  return out;
-}
+/* v31 曾把「文章内跳转目录」「站内文章链接」当前台剥离（写作辅助）。
+   v39 应用户要求放开：读者在文章里也能看到这两个组件（带底色的胶囊按钮）。
+   文章源文件里的数据一直都在，这里不再剥，样式由 _config.butterfly.yml 提供。 */
 
 hexo.extend.filter.register('after_post_render', function (data) {
   if (!data || typeof data.content !== 'string') return data;
@@ -552,8 +538,7 @@ hexo.extend.filter.register('after_post_render', function (data) {
   // 正文写法约定：提示框 / 折叠 / 金句 / 图注 / 并排 / 步骤 / 按钮 / 表格
   data.content = applyRichBlocks(data.content);
 
-  // v31：写作辅助（文章内跳转目录 / 站内文章链接）不发布到前台
-  data.content = stripWritingAids(data.content);
+  // v39：跳转目录 / 站内文章链接不再剥离，正常发布到前台
 
   const pwd = data.password === 0 ? '0' : String(data.password || '').trim();
   if (pwd) {

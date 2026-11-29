@@ -427,14 +427,15 @@ inject:
       #article-container .wb-tag{display:inline-block;padding:3px 12px;border-radius:999px;font-size:13px;
         line-height:1.6;margin:3px 6px 3px 0;font-weight:600}
 
-      /* 文章内跳转目录 */
-      #article-container .wb-jump{margin:18px 0;padding:12px 14px;border-radius:12px;
+      /* 文章内跳转目录 / 站内文章链接（v39：两种胶囊样式统一，均发布到前台；
+         自定义底色是内联 style，会覆盖这里的渐变，文字恒白） */
+      #article-container .wb-jump, #article-container .wb-postlink{margin:18px 0;padding:12px 14px;border-radius:12px;
         background:rgba(148,163,184,.09);border:1px solid rgba(148,163,184,.2);clear:both}
-      #article-container .wb-jump a{display:inline-block;padding:5px 14px;margin:3px 5px 3px 0;
-        border-radius:8px;font-size:13.5px;text-decoration:none!important;color:#fff!important;
+      #article-container .wb-jump a, #article-container .wb-postlink a{display:inline-block;padding:5px 14px;margin:3px 5px 3px 0;
+        border-radius:8px;font-size:13.5px;text-decoration:none;color:#fff!important;
         background:linear-gradient(120deg,#2563eb,#06b6d4);transition:transform .15s ease}
-      #article-container .wb-jump a:hover{color:#fff!important;transform:translateY(-1px)}
-      #article-container .wb-jump a::after{content:none!important}
+      #article-container .wb-jump a:hover, #article-container .wb-postlink a:hover{color:#fff!important;transform:translateY(-1px)}
+      #article-container .wb-jump a::after, #article-container .wb-postlink a::after{content:none!important}
 
       /* 时间线（每条是一个 data-wb-tl，连起来成一条线） */
       #article-container .wb-tl{position:relative;margin:0 0 4px;padding:0 0 18px 22px;
@@ -475,7 +476,8 @@ inject:
 
       /* 深色模式 */
       html[data-theme="dark"] #article-container .wb-2col-c,
-      html[data-theme="dark"] #article-container .wb-jump{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12)}
+      html[data-theme="dark"] #article-container .wb-jump,
+      html[data-theme="dark"] #article-container .wb-postlink{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.12)}
       html[data-theme="dark"] #article-container .wb-tl-h{color:#7dd3fc}
       html[data-theme="dark"] #article-container .wb-tl::before{background:#7dd3fc;box-shadow:0 0 0 4px rgba(125,211,252,.16)}
 
