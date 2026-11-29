@@ -682,7 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
-      window.__WB_COMPONENTS_V = 'v36'; // 组件注册脚本标记（v36=链接面板点击修复：CSS兜底+iframe+shadowDOM）
+      window.__WB_COMPONENTS_V = 'v37'; // 组件注册脚本标记（v37=链接卡片注入挑选按钮）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1029,20 +1029,47 @@
             }
             if (!card) return;
             ev.preventDefault(); ev.stopPropagation();
-            var cur = {
-              color: (cardField(card, '链接颜色') || {}).value || '',
-              size: (cardField(card, '字号') || {}).value || '',
-              deco: (cardField(card, '下划线') || {}).value || ''
-            };
-            pickLinkStyle(cur).then(function (r) {
-              if (!r) return;
-              var v = r.clear ? { color: '', size: '', deco: '' } : r;
-              setFieldVal(cardField(card, '链接颜色'), v.color);
-              setFieldVal(cardField(card, '字号'), v.size);
-              setFieldVal(cardField(card, '下划线'), v.deco);
-            });
+            openPicker(card);
           };
         }
+        // 弹面板并把结果写回卡片字段（预览点击和卡片按钮共用）
+        function openPicker(card) {
+          var cur = {
+            color: (cardField(card, '链接颜色') || {}).value || '',
+            size: (cardField(card, '字号') || {}).value || '',
+            deco: (cardField(card, '下划线') || {}).value || ''
+          };
+          pickLinkStyle(cur).then(function (r) {
+            if (!r) return;
+            var v = r.clear ? { color: '', size: '', deco: '' } : r;
+            setFieldVal(cardField(card, '链接颜色'), v.color);
+            setFieldVal(cardField(card, '字号'), v.size);
+            setFieldVal(cardField(card, '下划线'), v.deco);
+          });
+        }
+        // v36：左侧字段卡片没有胶囊可点——给每张链接组件卡片注入「🎨 挑选链接样式」按钮
+        function injectCardButton(card) {
+          if (card.querySelector('.wb-lk-style-btn')) return;
+          var list = card.querySelector('.item-list, [class*="item-list"]') || card;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wb-lk-style-btn';
+          btn.textContent = '🎨 挑选链接样式（颜色 / 字号 / 下划线）';
+          btn.style.cssText = 'display:block;width:calc(100% - 20px);margin:8px 10px 2px;padding:8px 10px;border:1px solid #c7d2fe;background:#eef2ff;color:#3453d4;border-radius:8px;cursor:pointer;font:600 13px/1.4 inherit,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;text-align:center';
+          btn.addEventListener('click', function (ev) {
+            ev.preventDefault(); ev.stopPropagation();
+            openPicker(card);
+          });
+          list.insertBefore(btn, list.firstChild);
+        }
+        function injectAll() {
+          var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"]');
+          for (var i = 0; i < cards.length; i++) injectCardButton(cards[i]);
+        }
+        if (window.MutationObserver) {
+          new MutationObserver(injectAll).observe(document.body, { childList: true, subtree: true });
+        }
+        setInterval(injectAll, 1500);
         document.addEventListener('click', makeHandler(document), true);
         // 兜底 1：编辑器里的链接物理上不接收点击（绝无跳转可能），点击落到外层 div 仍触发面板
         var css = document.createElement('style');
