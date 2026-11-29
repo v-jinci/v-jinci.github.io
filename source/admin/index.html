@@ -726,6 +726,8 @@
       var ALIGNS = [
         { label: '居中', value: 'center' }, { label: '左对齐', value: 'left' }, { label: '右对齐', value: 'right' }
       ];
+      // 仅作「🔗 选文章」面板的初始兜底列表（面板会在线拉最新覆盖）；
+      // v32 起站内链接组件本身不再依赖这份固定列表
       var POSTS = [
         { label: '你好，世界', value: '/2026/11/10/你好，世界/' },
         { label: '一点闲言碎语', value: '/2026/11/11/一点闲言碎语/' },
@@ -1771,21 +1773,20 @@
             toBlockHTML: function (d) { return buildTable(d); }
           });
 
-          /* ---- 10. 站内文章链接 ---- */
+          /* ---- 10. 站内文章链接（v32：不再硬编码文章列表，改用和跳转目录一致的多行「链接项」。
+             文章再多也不怕——列表由「🔗 选文章」面板在线拉取，或手填任意 /文章地址/。 ---- */
           safeReg({
-            id: 'wb-postlink-html', label: '🔗 插入站内文章链接', icon: 'link',
-            pattern: /<a[^>]*data-wb-postlink[^>]*>[\s\S]*?<\/a>/,
+            id: 'wb-postlink-html', label: '🔗 站内文章链接（可多条）', icon: 'link',
+            // 兼容旧数据：老文章是单个 <a data-wb-postlink>；v32 起是 <div data-wb-postlink> 包多条
+            pattern: /<(div|a)\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/\1>/,
             fields: [
-              { name: 'post', label: '选择文章', widget: 'select', default: POSTS[0].value, options: POSTS },
-              { name: 'text', label: '显示文字（留空＝文章标题）', widget: 'string', required: false }
+              { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' }
             ],
             toBlock: function (d) { return buildPostLink(d).outerHTML; },
-            fromBlock: function () { return {}; },
+            fromBlock: function (m) { return postLinkFromHtml(m); },
             toPreview: function (d) { return buildPostLink(d).outerHTML; },
-            htmlSelector: 'a[data-wb-postlink]',
-            fromBlockHTML: function (n) {
-              return { post: n.getAttribute('href') || POSTS[0].value, text: n.innerHTML || '' };
-            },
+            htmlSelector: '[data-wb-postlink]',
+            fromBlockHTML: function (n) { return postLinkFromNode(n); },
             toBlockHTML: function (d) { return buildPostLink(d); }
           });
 
@@ -2274,12 +2275,44 @@
       }
       function buildPostLink(d) {
         d = d || {};
-        var url = d.post || POSTS[0].value, label = d.text || '';
-        if (!label) {
-          for (var i = 0; i < POSTS.length; i++) if (POSTS[i].value === url) { label = POSTS[i].label; break; }
+        var e = el('div', { 'data-wb-postlink': '1', 'class': 'wb-postlink' });
+        var added = 0;
+        String(d.items || '').split(/\r?\n/).forEach(function (line) {
+          line = (line || '').trim(); if (!line) return;
+          var parts = line.split(/\s*=>\s*/);
+          var label = (parts[0] || '').trim(); if (!label) return;
+          var href = (parts[1] || '').trim() || '#';
+          e.appendChild(el('a', { 'href': href }, esc(label)));
+          added++;
+        });
+        // 兼容旧版单选字段：items 为空但 post/text 有值（旧文章数据残留时仍能渲染）
+        if (!added && (d.post || d.text)) {
+          var url = d.post || POSTS[0].value, label = d.text || '';
+          if (!label) { for (var i = 0; i < POSTS.length; i++) if (POSTS[i].value === url) { label = POSTS[i].label; break; } }
           if (!label) label = url;
+          e.appendChild(el('a', { 'href': url }, esc(label)));
+          added++;
         }
-        return el('a', { 'data-wb-postlink': '1', 'href': url }, esc(label));
+        if (!added) e.appendChild(el('a', { 'href': '#' }, '示例文章链接'));
+        return e;
+      }
+      // v32：从匹配到的 HTML / DOM 节点回读「链接项」多行文本（兼容旧 <a> 与新 <div> 两种结构）
+      function postLinkFromNode(n) {
+        if (!n) return { items: '' };
+        var links = /^a$/i.test(n.tagName || '') ? [n] : n.querySelectorAll('a');
+        var lines = [];
+        for (var i = 0; i < links.length; i++) {
+          var href = links[i].getAttribute('href') || '';
+          if (!href || href === '#') continue;
+          var label = (links[i].textContent || '').trim() || href;
+          lines.push(label + ' => ' + href);
+        }
+        return { items: lines.join('\n') };
+      }
+      function postLinkFromHtml(m) {
+        var box = document.createElement('div');
+        setHtml(box, m);
+        return postLinkFromNode(box);
       }
 
       // CMS 可能是先占位后赋值，用 setter 钩住，赋值那一刻立刻注册
@@ -2646,11 +2679,11 @@
   })();
   </script>
 
-  <!-- v31：「🔗 选文章」面板 —— 勾选站内文章，一键插入链接（复用 __WB_POSTS__，可在线刷新最新） -->
+  <!-- v32：「🔗 选文章」面板 —— 勾选站内文章，一键填入/插入站内链接（列表在线拉取最新，不硬编码） -->
   <script>
   (function () {
     'use strict';
-    window.__WB_LINK_PICKER_V = 'v31';
+    window.__WB_LINK_PICKER_V = 'v32';
 
     var panel = null, listBox = null, msgEl = null, posts = [];
 
@@ -2713,6 +2746,8 @@
       posts.forEach(function (p) {
         var row = document.createElement('label');
         row.style.cssText = 'display:flex;align-items:flex-start;gap:7px;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.4';
+        row.onmouseover = function () { row.style.background = '#f1f5f9'; };
+        row.onmouseout = function () { row.style.background = ''; };
         var cb = document.createElement('input');
         cb.type = 'checkbox'; cb.value = p.value; cb.checked = false;
         cb.setAttribute('data-label', p.label);
@@ -2728,14 +2763,16 @@
       var boxes = listBox.querySelectorAll('input[type=checkbox]');
       for (var i = 0; i < boxes.length; i++) boxes[i].checked = v;
     }
-    // 往正文插入站内链接（postlink 组件），写作时可见、前台会被 stripWritingAids 剥掉
+    // 往正文插入站内链接（postlink 组件），写作时可见、前台会被 stripWritingAids 剥掉。
+    // v32：包一层 <div data-wb-postlink>，可一次插多条，和新版组件结构一致
     function insertLinks(sel) {
       var ed = document.querySelector('[data-lexical-editor]');
       if (!ed) return false;
-      var html = '';
+      var html = '<div data-wb-postlink="1" class="wb-postlink">';
       sel.forEach(function (p) {
-        html += '<a data-wb-postlink="1" href="' + esc(p.value) + '">' + esc(p.label) + '</a>';
+        html += '<a href="' + esc(p.value) + '">' + esc(p.label) + '</a>';
       });
+      html += '</div>';
       try {
         var dt = new DataTransfer();
         dt.setData('text/html', html);
@@ -2745,6 +2782,40 @@
         catch (e) { ev = document.createEvent('Event'); ev.initEvent('paste', true, true); Object.defineProperty(ev, 'clipboardData', { value: dt }); }
         ed.dispatchEvent(ev);
         return true;
+      } catch (e) { return false; }
+    }
+    // v32：严格定位正文编辑器里站内链接组件的「链接项」输入框（只在组件节点内找，不碰摘要等字段）
+    function findLinksField() {
+      var eds = document.querySelectorAll('[data-lexical-editor]');
+      for (var e = 0; e < eds.length; e++) {
+        var ed = eds[e];
+        var nodes = ed.querySelectorAll('label, legend, [class*="label"], [class*="title"], [class*="field"]');
+        for (var i = 0; i < nodes.length; i++) {
+          var t = nodes[i].textContent || '';
+          if (t.indexOf('链接项') < 0) continue;
+          var comp = nodes[i].closest('[data-component-name]');
+          if (!comp || !ed.contains(comp)) continue;
+          var cand = comp.querySelector('textarea, input[type="text"], input:not([type])');
+          if (cand && ed.contains(cand)) return cand;
+        }
+      }
+      return null;
+    }
+    function setNativeValue(el2, val) {
+      var proto = el2.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el2, val);
+      el2.dispatchEvent(new Event('input', { bubbles: true }));
+      el2.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); return true; }
+      } catch (e) {}
+      try {
+        var ta = document.createElement('textarea'); ta.value = txt;
+        ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); document.body.removeChild(ta); return true;
       } catch (e) { return false; }
     }
 
@@ -2762,7 +2833,7 @@
       card.style.cssText = 'display:none;width:300px;max-height:60vh;margin-bottom:8px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden';
       var head = document.createElement('div');
       head.style.cssText = 'padding:10px 12px;border-bottom:1px solid #eef2f7;font-weight:700;font-size:13px';
-      head.textContent = '站内文章（勾选插入链接）';
+      head.textContent = '站内文章（勾选生成链接）';
       card.appendChild(head);
 
       listBox = document.createElement('div');
@@ -2787,14 +2858,26 @@
 
       var row2 = document.createElement('div');
       row2.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px';
-      var apply = btn('插入正文', '#0ea5e9', '#fff');
+      var apply = btn('填入「链接项」', '#0ea5e9', '#fff');
       apply.onclick = function () {
         var sel = selected();
         if (!sel.length) { flash('请先勾选至少一篇文章'); return; }
-        if (insertLinks(sel)) flash('已在正文插入 ' + sel.length + ' 个文章链接，保存后写作时可点');
-        else flash('插入失败：请先点一下正文再试');
+        var txt = sel.map(function (p) { return p.label + ' => ' + p.value; }).join('\n');
+        // 优先填进正文里已有的站内链接组件（和「选标题→跳转项」同机制）；没有才直接插入正文
+        var f = findLinksField();
+        if (f) { setNativeValue(f, txt); flash('已填入站内链接组件的「链接项」，共 ' + sel.length + ' 条，保存后生效'); return; }
+        if (insertLinks(sel)) { flash('已在正文插入站内链接（' + sel.length + ' 条），保存后生效'); return; }
+        copyText(txt);
+        flash('自动填入失败，已复制：请在正文插入「站内文章链接」组件后粘贴到「链接项」');
       };
-      row2.appendChild(apply);
+      var cp = btn('复制结果', '#e0f2fe', '#0369a1');
+      cp.onclick = function () {
+        var sel = selected();
+        if (!sel.length) { flash('请先勾选文章'); return; }
+        var txt = sel.map(function (p) { return p.label + ' => ' + p.value; }).join('\n');
+        copyText(txt); flash('已复制「显示文字 => 地址」多行文本');
+      };
+      row2.appendChild(apply); row2.appendChild(cp);
       card.appendChild(row2);
 
       msgEl = document.createElement('div');

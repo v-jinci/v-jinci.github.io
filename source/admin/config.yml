@@ -292,9 +292,7 @@ collections:
                 - { label: "🖼 图注（图片下方小字）", value: wb-caption-html }
                 - { label: "➖ 分割线", value: wb-hr-html }
                 - { label: "📊 表格（填行列自动生成）", value: wb-table-html }
-                - { label: "🔗 插入站内文章链接", value: wb-postlink-html }
-                - { label: "🖍 旧版彩色文字（固定颜色）", value: wb-color-html }
-                - { label: "🔤 旧版字号（固定大小）", value: wb-size-html }
+                - { label: "🔗 站内文章链接（可多条）", value: wb-postlink-html }
                 - { label: "代码块", value: code-block }
                 - { label: "图片", value: image }
                 - { label: "🖼 图片排版（大小/居中/左右环绕）", value: wb-image-html }

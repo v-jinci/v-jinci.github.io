@@ -529,7 +529,9 @@ function stripWritingAids(html) {
   let out = String(html);
   // 跳转目录：整块 <div data-wb-jump>...</div> 去掉
   out = out.replace(/<div\b[^>]*\bdata-wb-jump\b[^>]*>[\s\S]*?<\/div>/gi, '');
-  // 站内文章链接：单个 <a data-wb-postlink>...</a> 去掉；若它独占一个 <p>，连空 p 一起去掉
+  // v32：站内链接改为 <div data-wb-postlink> 包多条，整块先剥掉（要在剥单个 <a> 之前）
+  out = out.replace(/<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>/gi, '');
+  // 站内文章链接（旧版结构）：单个 <a data-wb-postlink>...</a> 去掉；若它独占一个 <p>，连空 p 一起去掉
   out = out.replace(/<p\b[^>]*>\s*<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>\s*<\/p>/gi, '');
   out = out.replace(/<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/gi, '');
   return out;
