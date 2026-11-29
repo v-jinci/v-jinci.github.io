@@ -658,6 +658,7 @@
   <script>
     (function () {
       var LOADED = [];
+      window.__WB_BLOCK_LAYOUT_V = 'v26'; // 块组件「块宽度/排版对齐」标记，便于线上核对
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1219,8 +1220,108 @@
         } catch (e) {}
       }, true);
 
+      /* ===== v26：给全部块组件统一加「块宽度 / 排版对齐」=====
+         设计原则：
+         ① 默认（宽度留空 + 居中）时完全不注入任何属性/style，输出与旧版一字不差；
+         ② 字段 label 刻意避开「显示宽度 / 位置 / 环绕」——那几个词是 v18~v25 图片预览脚本
+            识别图片卡片用的，一旦重名，块组件会被误当成图片处理；
+         ③ 只在注册层包装，不动各组件原有的 build 函数体。 */
+      var WB_LAYOUT_OPTS = [
+        { label: '居中 —— 独占一行', value: 'c' },
+        { label: '靠左 —— 内容靠左，文字在右', value: 'l' },
+        { label: '靠右 —— 内容靠右，文字在左', value: 'r' }
+      ];
+      function readBlockW(n) {
+        if (!n || !n.getAttribute) return '';
+        var w = n.getAttribute('data-wb-bw') || '';
+        if (!w) { var m = styleVal(n, 'width'); if (m && /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(m.trim())) w = m.trim(); }
+        return w === '100%' ? '' : w;
+      }
+      function readBlockF(n) {
+        if (!n || !n.getAttribute) return 'c';
+        var f = n.getAttribute('data-wb-bf') || '';
+        if (!f) { var fl = styleVal(n, 'float'); f = fl === 'left' ? 'l' : fl === 'right' ? 'r' : 'c'; }
+        return ['c', 'l', 'r'].indexOf(f) >= 0 ? f : 'c';
+      }
+      function applyBlockLayout(node, d) {
+        if (!node || !node.setAttribute) return node;
+        d = d || {};
+        var w = String(d.bw || '').trim();
+        var f = d.bf || 'c';
+        if (w && !/^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w)) w = '';
+        if (['c', 'l', 'r'].indexOf(f) < 0) f = 'c';
+        // 默认状态：不写任何东西，保持原始输出
+        if (!w && f === 'c') return node;
+        node.setAttribute('data-wb-bw', w);
+        node.setAttribute('data-wb-bf', f);
+        var st = node.getAttribute('style') || '';
+        function setProp(prop, val) {
+          var re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:[^;]*', 'i');
+          st = re.test(st) ? st.replace(re, prop + ':' + val) : (st ? st + ';' + prop + ':' + val : prop + ':' + val);
+        }
+        if (w) { setProp('width', w); setProp('max-width', '100%'); setProp('height', 'auto'); }
+        if (f === 'l') { setProp('float', 'left'); setProp('clear', 'none'); setProp('margin', '6px 18px 14px 0'); }
+        else if (f === 'r') { setProp('float', 'right'); setProp('clear', 'none'); setProp('margin', '6px 0 14px 18px'); }
+        else { setProp('display', 'block'); setProp('margin', '10px auto'); setProp('float', 'none'); }
+        node.setAttribute('style', st.replace(/^;+|;+$/g, ''));
+        return node;
+      }
+      function withBlockLayout(def) {
+        if (!def || !def.htmlSelector || def.id === 'wb-image-html') return def;
+        // 追加两个字段；name 用 bw/bf，避开图片组件的 width/float
+        def.fields = (def.fields || []).concat([
+          { name: 'bw', label: '块宽度（留空＝100%；可填 50%、400px）', widget: 'string', required: false },
+          { name: 'bf', label: '排版对齐（默认居中独占）', widget: 'select', default: 'c', options: WB_LAYOUT_OPTS }
+        ]);
+        // toBlock / toPreview 返回 HTML 字符串 → 解析后套用布局再转回
+        ['toBlock', 'toPreview'].forEach(function (k) {
+          var fn = def[k];
+          if (typeof fn !== 'function') return;
+          def[k] = function (d) {
+            d = d || {};
+            var html = fn(d);
+            if (typeof html !== 'string') return html;
+            var tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            var n = tmp.firstElementChild;
+            if (!n) return html;
+            applyBlockLayout(n, d);
+            return n.outerHTML;
+          };
+        });
+        // toBlockHTML 返回 DOM 节点
+        var tbh = def.toBlockHTML;
+        if (typeof tbh === 'function') {
+          def.toBlockHTML = function (d) { d = d || {}; return applyBlockLayout(tbh(d), d); };
+        }
+        // 回读字段：从 data 属性读 bw/bf
+        var fbh = def.fromBlockHTML;
+        if (typeof fbh === 'function') {
+          def.fromBlockHTML = function (n) {
+            var o = fbh(n) || {};
+            o.bw = readBlockW(n);
+            o.bf = readBlockF(n);
+            return o;
+          };
+        }
+        var fb = def.fromBlock;
+        if (typeof fb === 'function') {
+          def.fromBlock = function (m) {
+            var o = fb(m) || {};
+            var str = m && (m[0] || String(m));
+            var tmp = document.createElement('div');
+            tmp.innerHTML = str || '';
+            var n = tmp.firstElementChild;
+            if (n) { o.bw = readBlockW(n); o.bf = readBlockF(n); }
+            return o;
+          };
+        }
+        return def;
+      }
+
       function safeReg(def) {
         try {
+          def = withBlockLayout(def);
           window.CMS.registerEditorComponent(def);
           LOADED.push(def.id);
           return true;
