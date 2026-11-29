@@ -2103,6 +2103,10 @@
         if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
         // 浮层、弹窗、字段面板、工具提示里的 h 一律不算正文标题
         if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+        // v29：组件的字段标签（「显示宽度」「视频类型」等）也是 h3/h4，
+        // 它们位于 Lexical 的原子组件节点里（data-component-name /
+        // contenteditable="false"）。正文真标题一定在可编辑块里，绝不在其中。
+        if (h.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-img],[data-wb-video],[data-wb-jump],[data-wb-2col],[data-wb-tl],[data-wb-quote2],[data-wb-prog],[data-wb-table],[data-wb-combo],[class*="wb-field"],.wb-pick')) return false;
         // 已知的工具浮层标题文案，直接排除
         var t = (h.textContent || '').trim();
         if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
@@ -2352,11 +2356,11 @@
     })();
   </script>
 
-  <!-- v28：文章内跳转目录 —— 可勾选的正文标题面板（独立脚本，不碰图片预览逻辑） -->
+  <!-- v29：文章内跳转目录 —— 可勾选的正文标题面板（独立脚本，不碰图片预览逻辑） -->
   <script>
   (function () {
     'use strict';
-    window.__WB_JUMP_PICKER_V = 'v28';
+    window.__WB_JUMP_PICKER_V = 'v29';
 
     function headingId(text) {
       return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -2365,6 +2369,8 @@
     function isBodyHeading(h) {
       if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
       if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+      // v29：组件字段标签在 Lexical 原子节点里，不是正文标题
+      if (h.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-img],[data-wb-video],[data-wb-jump],[data-wb-2col],[data-wb-tl],[data-wb-quote2],[data-wb-prog],[data-wb-table],[data-wb-combo],[class*="wb-field"],.wb-pick')) return false;
       var t = (h.textContent || '').trim();
       if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
       return true;
@@ -2382,20 +2388,24 @@
       return out;
     }
 
-    // 找到「跳转项」字段的输入框（widget:text → textarea）
+    // v29：严格定位「跳转项」输入框 —— 只在正文编辑器里的跳转组件内找。
+    // 旧版在整个页面找「跳转项」文案再往上摸 7 层 textarea，会摸到「摘要」
+    // 字段（widget:text 也是 textarea），把目录内容写进摘要，正文却没变化。
+    // 现在要求：必须在 [data-lexical-editor] 里、且属于同一个组件节点。
     function findItemsField() {
-      var nodes = document.querySelectorAll('label, legend, [class*="label"], [class*="title"]');
-      var anchor = null;
-      for (var i = 0; i < nodes.length; i++) {
-        var t = nodes[i].textContent || '';
-        if (t.indexOf('跳转项') >= 0 && nodes[i].children.length <= 4) { anchor = nodes[i]; break; }
-      }
-      if (!anchor) return null;
-      var p = anchor;
-      for (var k = 0; k < 7 && p; k++) {
-        var cand = p.querySelector('textarea');
-        if (cand) return cand;
-        p = p.parentElement;
+      var eds = document.querySelectorAll('[data-lexical-editor]');
+      for (var e = 0; e < eds.length; e++) {
+        var ed = eds[e];
+        var nodes = ed.querySelectorAll('label, legend, [class*="label"], [class*="title"], [class*="field"]');
+        for (var i = 0; i < nodes.length; i++) {
+          var t = nodes[i].textContent || '';
+          if (t.indexOf('跳转项') < 0) continue;
+          // 字段标签必须落在组件节点里（Sveltia 用 data-component-name 标记块组件）
+          var comp = nodes[i].closest('[data-component-name]');
+          if (!comp || !ed.contains(comp)) continue;
+          var cand = comp.querySelector('textarea, input[type="text"], input:not([type])');
+          if (cand && ed.contains(cand)) return cand;
+        }
       }
       return null;
     }
@@ -2405,6 +2415,31 @@
       setter.call(el, val);
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    // v29：正文里还没有跳转组件时，直接往正文插入一个（而不是写到摘要）。
+    // 走 Lexical 的 paste 事件，带 text/html（匹配 wb-jump-html 组件的 pattern），
+    // 让 Sveltia 识别成真正的组件节点，而不是一段纯文本。
+    function insertJumpComponent(lines) {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return false;
+      var html = '<div data-wb-jump="1" class="wb-jump">';
+      for (var i = 0; i < lines.length; i++) {
+        var parts = String(lines[i]).split(/\s*=>\s*/);
+        var label = (parts[0] || '').trim().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var href = (parts[1] || '#').trim().replace(/"/g, '&quot;');
+        if (label) html += '<a href="' + href + '">' + label + '</a>';
+      }
+      html += '</div>';
+      try {
+        var dt = new DataTransfer();
+        dt.setData('text/html', html);
+        dt.setData('text/plain', lines.join('\n'));
+        var ev;
+        try { ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); }
+        catch (e) { ev = document.createEvent('Event'); ev.initEvent('paste', true, true); Object.defineProperty(ev, 'clipboardData', { value: dt }); }
+        ed.dispatchEvent(ev);
+        return true;
+      } catch (e) { return false; }
     }
     function copyText(txt) {
       try {
@@ -2497,8 +2532,12 @@
         var txt = selectedLines();
         if (!txt) { flash('请先勾选至少一个标题'); return; }
         var f = findItemsField();
-        if (f) { setNativeValue(f, txt); flash('已填入 ' + txt.split('\n').length + ' 项，保存后前台生效'); }
-        else { copyText(txt); flash('没定位到输入框，已复制，请手动粘贴到「跳转项」'); }
+        if (f) { setNativeValue(f, txt); flash('已填入正文跳转组件的「跳转项」，共 ' + txt.split('\n').length + ' 项，保存后生效'); return; }
+        // 正文里没有跳转组件：直接在正文插入一个，绝不写摘要
+        var lines = txt.split('\n');
+        if (insertJumpComponent(lines)) { flash('已在正文插入跳转目录（' + lines.length + ' 项），保存后生效'); return; }
+        copyText(txt);
+        flash('自动插入失败，已复制：请在正文点「插入 → 跳转目录」，再粘贴到「跳转项」');
       };
       var cp = btn('复制结果', '#eef2ff', '#3453d4');
       cp.onclick = function () { var txt = selectedLines(); if (!txt) { flash('请先勾选标题'); return; } copyText(txt); flash('已复制，可粘贴到「跳转项」'); };
