@@ -682,7 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
-      window.__WB_COMPONENTS_V = 'v35'; // 组件注册脚本标记（v35=站内链接样式挑选面板）
+      window.__WB_COMPONENTS_V = 'v36'; // 组件注册脚本标记（v36=链接面板点击修复：CSS兜底+iframe+shadowDOM）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -977,7 +977,12 @@
           paint();
         });
       }
-      // 点预览里的链接按钮 → 弹挑选面板 → 写回组件字段（颜色/字号是文本框，下划线是 select）
+      // v36：点链接按钮 → 弹挑选面板 → 写回组件字段。
+      // v35 教训：只在主文档挂监听 + 靠 preventDefault 拦跳转都不可靠——
+      // 右侧预览是 iframe（点击到不了主文档），Lexical/shadow DOM 会重定向 target。
+      // 现在三层兜底：1) CSS pointer-events:none 让编辑器里的链接物理上收不到点击
+      //（点击落到外层容器，监听照样触发，且绝不可能跳转）；
+      // 2) composedPath 穿透 shadow DOM；3) 给预览 iframe 也注入 CSS + 监听。
       (function () {
         function setFieldVal(f, val) {
           if (!f) return;
@@ -1000,26 +1005,69 @@
           }
           return null;
         }
-        document.addEventListener('click', function (ev) {
-          var link = ev.target && ev.target.closest ? ev.target.closest('[data-wb-postlink]') : null;
-          if (!link) return;
-          var card = link.closest('[data-component-name="x-wb-postlink-html"]');
-          if (!card) return;
-          ev.preventDefault(); ev.stopPropagation();
-          // 读取当前值：优先组件字段，没有就看第一个 a 的内联样式
-          var cur = {
-            color: (cardField(card, '链接颜色') || {}).value || '',
-            size: (cardField(card, '字号') || {}).value || '',
-            deco: (cardField(card, '下划线') || {}).value || ''
+        function findLink(ev) {
+          // composedPath 能拿到 shadow DOM 里的真实节点；退化用 target.closest
+          var path = ev.composedPath ? ev.composedPath() : [];
+          for (var i = 0; i < path.length; i++) {
+            var t = path[i];
+            if (t && t.closest) {
+              var l = t.closest('[data-wb-postlink]');
+              if (l) return l;
+            }
+          }
+          return null;
+        }
+        function makeHandler(doc) {
+          return function (ev) {
+            var link = findLink(ev);
+            if (!link) return;
+            var card = link.closest('[data-component-name="x-wb-postlink-html"]');
+            if (!card && doc !== document) {
+              // 预览 iframe 里没有字段卡片：取主文档里的链接组件卡片（多个时取第一个）
+              var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"]');
+              card = cards.length ? cards[0] : null;
+            }
+            if (!card) return;
+            ev.preventDefault(); ev.stopPropagation();
+            var cur = {
+              color: (cardField(card, '链接颜色') || {}).value || '',
+              size: (cardField(card, '字号') || {}).value || '',
+              deco: (cardField(card, '下划线') || {}).value || ''
+            };
+            pickLinkStyle(cur).then(function (r) {
+              if (!r) return;
+              var v = r.clear ? { color: '', size: '', deco: '' } : r;
+              setFieldVal(cardField(card, '链接颜色'), v.color);
+              setFieldVal(cardField(card, '字号'), v.size);
+              setFieldVal(cardField(card, '下划线'), v.deco);
+            });
           };
-          pickLinkStyle(cur).then(function (r) {
-            if (!r) return;
-            var v = r.clear ? { color: '', size: '', deco: '' } : r;
-            setFieldVal(cardField(card, '链接颜色'), v.color);
-            setFieldVal(cardField(card, '字号'), v.size);
-            setFieldVal(cardField(card, '下划线'), v.deco);
-          });
-        }, true);
+        }
+        document.addEventListener('click', makeHandler(document), true);
+        // 兜底 1：编辑器里的链接物理上不接收点击（绝无跳转可能），点击落到外层 div 仍触发面板
+        var css = document.createElement('style');
+        css.id = 'wb-postlink-noclick';
+        css.textContent = '[data-lexical-editor] [data-wb-postlink] a{pointer-events:none!important}';
+        document.head.appendChild(css);
+        // 兜底 2：预览 iframe 注入同样的 CSS + 点击监听
+        function hookFrame(f) {
+          var d = null;
+          try { d = f.contentDocument; } catch (e) { return; }
+          if (!d || !d.head || d.getElementById('wb-postlink-noclick')) return;
+          try {
+            var st = d.createElement('style');
+            st.id = 'wb-postlink-noclick';
+            st.textContent = '[data-wb-postlink] a{pointer-events:none!important}';
+            d.head.appendChild(st);
+            d.addEventListener('click', makeHandler(d), true);
+          } catch (e) {}
+        }
+        function hookAll() {
+          var fs = document.querySelectorAll('iframe');
+          for (var i = 0; i < fs.length; i++) hookFrame(fs[i]);
+        }
+        hookAll();
+        setInterval(hookAll, 2000);
       })();
 
       /* ---------- 组合格式：颜色/字号组件要保留选区里已有的加粗、斜体 ----------
