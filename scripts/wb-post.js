@@ -235,6 +235,20 @@ function applyRichBlocks(html) {
     return '<h' + lv + (attr || '') + ' id="' + id + '">' + inner + '</h' + lv + '>';
   });
 
+  /* v30：很多人写标题用「整段加粗居中」的普通段落，而不是 H 标签：
+     <p style="text-align:center"><strong>定风波·莫听穿林打叶声</strong></p>
+     这种也给补 id，否则后台面板选了标题、跳转按钮却跳不过去。
+     判定要严：p 里只能有一个 <strong>/<b>（可含 <u>/<em> 等文字格式），
+     且没有 id、不含 img/span 内联组件，避免误伤正文里的加粗强调句。 */
+  out = out.replace(/<p(\s[^>]*)?>\s*<(strong|b)(\s[^>]*)?>([\s\S]*?)<\/\2>\s*<\/p>/gi, (m0, pattr, tag, tattr, inner) => {
+    if (/\bid\s*=/i.test(pattr || '')) return m0;
+    if (/<(?:span|img|div|video|a)\b/i.test(inner)) return m0;
+    const text = plainText(inner);
+    if (!text || text.length > 40) return m0;
+    const id = wbHeadingId(text);
+    return '<p' + (pattr || '') + ' id="' + id + '"><' + tag + (tattr || '') + '>' + inner + '</' + tag + '></p>';
+  });
+
   /* ---- ① 引用块：提示框 / 折叠块 / 金句 ---- */
   out = out.replace(/<blockquote(\s[^>]*)?>([\s\S]*?)<\/blockquote>/gi, (m0, attr, inner) => {
     // 后台「金句大卡片」组件自带样式，别被下面的短句金句规则覆盖掉 class

@@ -2112,15 +2112,41 @@
         if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
         return true;
       }
+      // v30：很多人写标题不用 H 样式，而是「整段加粗居中」的普通段落，
+      // 例如 <p style="text-align:center"><strong>定风波·莫听穿林打叶声</strong></p>。
+      // 这类段落也算标题。判定要严：p 的直接子元素只能恰好是一个 <strong>/<b>，
+      // 且不在组件节点里、strong 内不再套 span（排除「彩色文字」那类强调）。
+      function wbIsVisualTitle(p) {
+        if (!p || !/^P$/i.test(p.tagName || '')) return false;
+        if (p.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-jump]')) return false;
+        var txt = (p.textContent || '').trim();
+        if (!txt || txt.length > 40) return false;
+        var kids = [];
+        for (var c = 0; c < p.childNodes.length; c++) {
+          var n = p.childNodes[c];
+          if (n.nodeType === 3) { if ((n.nodeValue || '').trim()) return false; continue; }
+          if (n.nodeType === 1) kids.push(n);
+        }
+        if (kids.length !== 1 || !/^(STRONG|B)$/i.test(kids[0].tagName || '')) return false;
+        if (kids[0].querySelector('span')) return false;
+        if (/设置文字颜色|设置文字大小|强调这段文字/.test(txt)) return false;
+        return true;
+      }
       function wbCollectHeadings() {
         var ed = wbSel.editor && wbSel.editor.isConnected ? wbSel.editor
           : document.querySelector('[data-lexical-editor]');
         if (!ed) return [];
         var out = [], seen = {};
-        var hs = ed.querySelectorAll('h1,h2,h3,h4,h5,h6');
-        for (var i = 0; i < hs.length; i++) {
-          if (!wbIsBodyHeading(hs[i])) continue;
-          var txt = (hs[i].textContent || '').trim();
+        // h 与视觉标题一起按 DOM 顺序扫，天然保持正文先后
+        var nodes = ed.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i], txt = '';
+          if (/^H[1-6]$/i.test(n.tagName || '')) {
+            if (!wbIsBodyHeading(n)) continue;
+            txt = (n.textContent || '').trim();
+          } else if (wbIsVisualTitle(n)) {
+            txt = (n.textContent || '').trim();
+          }
           if (!txt || seen[txt]) continue;
           seen[txt] = 1;
           out.push(txt);
@@ -2360,7 +2386,7 @@
   <script>
   (function () {
     'use strict';
-    window.__WB_JUMP_PICKER_V = 'v29';
+    window.__WB_JUMP_PICKER_V = 'v30';
 
     function headingId(text) {
       return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
@@ -2375,13 +2401,36 @@
       if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
       return true;
     }
+    // v30：同样识别「整段加粗居中」的视觉标题（用户常用它当标题，不用 H 样式）
+    function isVisualTitle(p) {
+      if (!p || !/^P$/i.test(p.tagName || '')) return false;
+      if (p.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-jump]')) return false;
+      var txt = (p.textContent || '').trim();
+      if (!txt || txt.length > 40) return false;
+      var kids = [];
+      for (var c = 0; c < p.childNodes.length; c++) {
+        var n = p.childNodes[c];
+        if (n.nodeType === 3) { if ((n.nodeValue || '').trim()) return false; continue; }
+        if (n.nodeType === 1) kids.push(n);
+      }
+      if (kids.length !== 1 || !/^(STRONG|B)$/i.test(kids[0].tagName || '')) return false;
+      if (kids[0].querySelector('span')) return false;
+      if (/设置文字颜色|设置文字大小|强调这段文字/.test(txt)) return false;
+      return true;
+    }
     function scanHeadings() {
       var ed = document.querySelector('[data-lexical-editor]');
       if (!ed) return [];
-      var out = [], seen = {}, hs = ed.querySelectorAll('h1,h2,h3,h4,h5,h6');
-      for (var i = 0; i < hs.length; i++) {
-        if (!isBodyHeading(hs[i])) continue;
-        var t = (hs[i].textContent || '').trim();
+      var out = [], seen = {};
+      var nodes = ed.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i], t = '';
+        if (/^H[1-6]$/i.test(n.tagName || '')) {
+          if (!isBodyHeading(n)) continue;
+          t = (n.textContent || '').trim();
+        } else if (isVisualTitle(n)) {
+          t = (n.textContent || '').trim();
+        }
         if (!t || seen[t]) continue;
         seen[t] = 1; out.push(t);
       }
