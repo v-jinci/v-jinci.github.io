@@ -592,34 +592,53 @@
       var handle = document.getElementById('wb-history-handle');
       var resetBtn = document.getElementById('wb-history-reset');
       if (!dock || !handle) return;
-      var KEY = 'wb-history-dock-pos-v1';
+      // v31：旧版存绝对像素坐标，窗口一缩放就按新尺寸 clamp，悬浮条会往边上「乱跑」，
+      // 而且每次 resize 都 save 一次，坐标会逐次漂移。改存 0~1 的相对比例，
+      // 缩放时按同一比例重新摆位，不再写回 localStorage（杜绝漂移）。
+      var KEY = 'wb-history-dock-pos-v2';
+      var OLD_KEY = 'wb-history-dock-pos-v1';
 
-      function save(p) { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) {} }
-      function load() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
-
-      function clamp(x, y) {
+      function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+      function avail() {
         var w = dock.offsetWidth || 240, h = dock.offsetHeight || 44;
-        return {
-          x: Math.max(8, Math.min(x, window.innerWidth - w - 8)),
-          y: Math.max(8, Math.min(y, window.innerHeight - h - 8))
-        };
+        return { aw: Math.max(0, window.innerWidth - w - 16), ah: Math.max(0, window.innerHeight - h - 16) };
       }
-      function place(x, y) {
-        var p = clamp(x, y);
-        dock.style.left = p.x + 'px';
-        dock.style.top = p.y + 'px';
+      function save(rx, ry) { try { localStorage.setItem(KEY, JSON.stringify({ rx: rx, ry: ry })); } catch (e) {} }
+      function load() {
+        try {
+          var p = JSON.parse(localStorage.getItem(KEY) || 'null');
+          if (p && typeof p.rx === 'number' && typeof p.ry === 'number') return p;
+          // 兼容旧版绝对坐标：升级成比例后删掉旧键（否则复位后又冒出来）
+          var o = JSON.parse(localStorage.getItem(OLD_KEY) || 'null');
+          if (o && typeof o.x === 'number' && typeof o.y === 'number') {
+            var a = avail();
+            var p2 = { rx: clamp01((o.x - 8) / (a.aw || 1)), ry: clamp01((o.y - 8) / (a.ah || 1)) };
+            save(p2.rx, p2.ry);
+            try { localStorage.removeItem(OLD_KEY); } catch (e2) {}
+            return p2;
+          }
+        } catch (e) {}
+        return null;
+      }
+      function placeRatio(rx, ry) {
+        var a = avail();
+        dock.style.left = (8 + clamp01(rx) * a.aw) + 'px';
+        dock.style.top = (8 + clamp01(ry) * a.ah) + 'px';
         dock.style.right = 'auto';
         dock.style.bottom = 'auto';
-        return p;
+      }
+      function place(x, y) {
+        var a = avail();
+        placeRatio(clamp01((x - 8) / (a.aw || 1)), clamp01((y - 8) / (a.ah || 1)));
       }
       function resetPos() {
         dock.style.left = ''; dock.style.top = '';
         dock.style.right = ''; dock.style.bottom = '';
-        save(null);
+        try { localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY); } catch (e) {}
       }
 
       var saved = load();
-      if (saved && typeof saved.x === 'number' && typeof saved.y === 'number') place(saved.x, saved.y);
+      if (saved) placeRatio(saved.rx, saved.ry);
 
       var dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
       handle.addEventListener('pointerdown', function (e) {
@@ -638,8 +657,8 @@
         if (!dragging) return;
         dragging = false;
         dock.classList.remove('wb-hb-dragging');
-        var r = dock.getBoundingClientRect();
-        save(place(r.left, r.top));
+        var r = dock.getBoundingClientRect(), a = avail();
+        save(clamp01((r.left - 8) / (a.aw || 1)), clamp01((r.top - 8) / (a.ah || 1)));
         try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
       }
       handle.addEventListener('pointerup', endDrag);
@@ -647,8 +666,9 @@
       handle.addEventListener('dblclick', function (e) { e.preventDefault(); resetPos(); });
       if (resetBtn) resetBtn.addEventListener('click', function () { resetPos(); });
       window.addEventListener('resize', function () {
-        var r = dock.getBoundingClientRect();
-        if (dock.style.left) save(place(r.left, r.top));
+        if (!dock.style.left) return; // 还没拖过，CSS 右下角自适应，不用管
+        var p = load();
+        if (p) placeRatio(p.rx, p.ry); // 只重摆，不 save，避免逐次漂移
       });
     })();
   </script>
@@ -711,6 +731,8 @@
         { label: '一点闲言碎语', value: '/2026/11/11/一点闲言碎语/' },
         { label: '测试', value: '/2026/11/18/测试/' }
       ];
+      // 给「🔗 选文章」面板复用（构建时注入的初始列表；面板还能在线拉取最新）
+      window.__WB_POSTS__ = POSTS;
 
       /* ---------- 组合强调：一次设颜色+字号，点击已插入的文字还能再改 ----------
          Sveltia 内部对 inline 组件的 onInsert / onEdit 都是 `await` 调用的，
@@ -2618,6 +2640,186 @@
       build();
       // 编辑器是异步挂载的，标题初次扫描延迟一点
       setTimeout(function () { if (listBox && !listBox.children.length) render(); }, 1500);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
+  </script>
+
+  <!-- v31：「🔗 选文章」面板 —— 勾选站内文章，一键插入链接（复用 __WB_POSTS__，可在线刷新最新） -->
+  <script>
+  (function () {
+    'use strict';
+    window.__WB_LINK_PICKER_V = 'v31';
+
+    var panel = null, listBox = null, msgEl = null, posts = [];
+
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function flash(m) {
+      if (!msgEl) return;
+      msgEl.textContent = m; msgEl.style.opacity = '1';
+      clearTimeout(flash._t); flash._t = setTimeout(function () { msgEl.style.opacity = '0'; }, 3000);
+    }
+    function btn(txt, bg, color) {
+      var b = document.createElement('button');
+      b.textContent = txt; b.type = 'button';
+      b.style.cssText = 'flex:1;border:0;border-radius:7px;padding:7px 4px;cursor:pointer;font:inherit;font-size:12px;font-weight:600;background:' + bg + ';color:' + color;
+      return b;
+    }
+
+    // 初始列表：构建时注入的；再尝试在线拉取最新的（不影响写作）
+    function seed() {
+      posts = (window.__WB_POSTS__ || []).slice();
+    }
+    // 从 GitHub 公开仓库拉 source/_posts 目录，按文件名解析日期 + front-matter title
+    function fetchLatest(cb) {
+      var api = 'https://api.github.com/repos/v-jinci/v-jinci.github.io/contents/source/_posts?ref=hexo-src';
+      fetch(api, { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (arr) {
+          var out = [];
+          arr.forEach(function (f) {
+            if (!/\.md$/i.test(f.name || '')) return;
+            var m = (f.name || '').match(/^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i);
+            if (!m) return;
+            var title = '';
+            try {
+              var txt = decodeURIComponent(escape(atob((f.content || '').replace(/\s/g, ''))));
+              var tm = txt.match(/^\s*title\s*:\s*["']?([^\n"']+)["']?\s*$/mi);
+              title = tm ? tm[1].trim() : m[4];
+            } catch (e) { title = m[4]; }
+            out.push({ label: title || m[4], value: '/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + (title || m[4]) + '/' });
+          });
+          if (out.length) { posts = out; cb(true, out.length); }
+          else cb(false, 0);
+        })
+        .catch(function () { cb(false, 0); });
+    }
+
+    function selected() {
+      var boxes = listBox ? listBox.querySelectorAll('input[type=checkbox]') : [], out = [];
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i].checked) out.push({ label: boxes[i].getAttribute('data-label'), value: boxes[i].value });
+      }
+      return out;
+    }
+    function render() {
+      if (!listBox) return;
+      listBox.innerHTML = '';
+      if (!posts.length) {
+        listBox.innerHTML = '<div style="opacity:.7;padding:8px 4px;font-size:12px">没读到文章列表，点「刷新文章」重试。</div>';
+        return;
+      }
+      posts.forEach(function (p) {
+        var row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:flex-start;gap:7px;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.4';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = p.value; cb.checked = false;
+        cb.setAttribute('data-label', p.label);
+        cb.style.cssText = 'margin-top:2px;accent-color:#0ea5e9';
+        var sp = document.createElement('span');
+        sp.textContent = p.label;
+        row.appendChild(cb); row.appendChild(sp);
+        listBox.appendChild(row);
+      });
+    }
+    function setAll(v) {
+      if (!listBox) return;
+      var boxes = listBox.querySelectorAll('input[type=checkbox]');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = v;
+    }
+    // 往正文插入站内链接（postlink 组件），写作时可见、前台会被 stripWritingAids 剥掉
+    function insertLinks(sel) {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return false;
+      var html = '';
+      sel.forEach(function (p) {
+        html += '<a data-wb-postlink="1" href="' + esc(p.value) + '">' + esc(p.label) + '</a>';
+      });
+      try {
+        var dt = new DataTransfer();
+        dt.setData('text/html', html);
+        dt.setData('text/plain', sel.map(function (p) { return p.label; }).join('\n'));
+        var ev;
+        try { ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); }
+        catch (e) { ev = document.createEvent('Event'); ev.initEvent('paste', true, true); Object.defineProperty(ev, 'clipboardData', { value: dt }); }
+        ed.dispatchEvent(ev);
+        return true;
+      } catch (e) { return false; }
+    }
+
+    function build() {
+      if (document.querySelector('.wb-link-picker')) return;
+      panel = document.createElement('div');
+      panel.className = 'wb-link-picker';
+      panel.style.cssText = 'position:fixed;right:14px;bottom:110px;z-index:2147483000;font-family:inherit;font-size:13px;color:#0f172a';
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.textContent = '🔗 选文章';
+      toggle.style.cssText = 'border:0;border-radius:20px;padding:9px 15px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#0ea5e9;box-shadow:0 3px 12px rgba(14,165,233,.35)';
+
+      var card = document.createElement('div');
+      card.style.cssText = 'display:none;width:300px;max-height:60vh;margin-bottom:8px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden';
+      var head = document.createElement('div');
+      head.style.cssText = 'padding:10px 12px;border-bottom:1px solid #eef2f7;font-weight:700;font-size:13px';
+      head.textContent = '站内文章（勾选插入链接）';
+      card.appendChild(head);
+
+      listBox = document.createElement('div');
+      listBox.style.cssText = 'padding:6px 8px;max-height:38vh;overflow:auto';
+      card.appendChild(listBox);
+
+      var row1 = document.createElement('div');
+      row1.style.cssText = 'display:flex;gap:6px;padding:8px 10px 4px';
+      var refresh = btn('🔄 刷新文章', '#e0f2fe', '#0369a1');
+      refresh.onclick = function () {
+        refresh.textContent = '拉取中…';
+        fetchLatest(function (ok, n) {
+          refresh.textContent = '🔄 刷新文章';
+          if (ok) { render(); flash('已同步最新 ' + n + ' 篇文章'); }
+          else flash('拉取失败，仍用本地列表');
+        });
+      };
+      var all = btn('全选', '#f1f5f9', '#334155'); all.onclick = function () { setAll(true); };
+      var none = btn('全不选', '#f1f5f9', '#334155'); none.onclick = function () { setAll(false); };
+      row1.appendChild(refresh); row1.appendChild(all); row1.appendChild(none);
+      card.appendChild(row1);
+
+      var row2 = document.createElement('div');
+      row2.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px';
+      var apply = btn('插入正文', '#0ea5e9', '#fff');
+      apply.onclick = function () {
+        var sel = selected();
+        if (!sel.length) { flash('请先勾选至少一篇文章'); return; }
+        if (insertLinks(sel)) flash('已在正文插入 ' + sel.length + ' 个文章链接，保存后写作时可点');
+        else flash('插入失败：请先点一下正文再试');
+      };
+      row2.appendChild(apply);
+      card.appendChild(row2);
+
+      msgEl = document.createElement('div');
+      msgEl.style.cssText = 'padding:0 10px 9px;font-size:12px;color:#0f766e;opacity:0;transition:opacity .2s';
+      card.appendChild(msgEl);
+
+      toggle.onclick = function () {
+        var open = card.style.display !== 'none';
+        card.style.display = open ? 'none' : 'block';
+        if (!open) render();
+      };
+
+      var wrap = document.createElement('div');
+      wrap.appendChild(card); wrap.appendChild(toggle);
+      panel.appendChild(wrap);
+      document.body.appendChild(panel);
+    }
+
+    function init() {
+      seed();
+      build();
+      // 编辑器异步挂载，稍等再拉一次最新列表
+      setTimeout(function () {
+        fetchLatest(function (ok) { if (ok) render(); });
+      }, 1200);
     }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
