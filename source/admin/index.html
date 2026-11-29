@@ -658,7 +658,7 @@
   <script>
     (function () {
       var LOADED = [];
-      window.__WB_BLOCK_LAYOUT_V = 'v26'; // 块组件「块宽度/排版对齐」标记，便于线上核对
+      window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1318,6 +1318,22 @@
         }
         return def;
       }
+
+      /* v27：诊断报告证实 —— Sveltia 编辑态会清洗块组件 inline style 里的
+         float/margin/clear，但保留 data-wb-bf 属性与 width（对照实验手动写 float 立即生效，
+         排除 CSS 覆盖）。故环绕样式改由 CSS 属性选择器提供：每个块按自身 data-wb-bf
+         命中 l / r 规则，天然按块隔离，不会串改其它组件。
+         前台发布走 toBlock 字符串（inline style 完整、float 未被清洗），不受影响。 */
+      (function injectBlockFloatCSS() {
+        try {
+          var s = document.createElement('style');
+          s.id = 'wb-block-float-css-v27';
+          s.textContent =
+            '[data-wb-bf="l"]{float:left!important;clear:none!important;margin:6px 18px 14px 0!important}' +
+            '[data-wb-bf="r"]{float:right!important;clear:none!important;margin:6px 0 14px 18px!important}';
+          (document.head || document.documentElement).appendChild(s);
+        } catch (e) {}
+      })();
 
       function safeReg(def) {
         try {
