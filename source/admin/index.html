@@ -682,7 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
-      window.__WB_COMPONENTS_V = 'v34'; // 组件注册脚本标记（v34=站内链接注册修复+自定义样式）
+      window.__WB_COMPONENTS_V = 'v35'; // 组件注册脚本标记（v35=站内链接样式挑选面板）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -878,6 +878,149 @@
           paint();
         });
       }
+
+      /* ---------- v35：站内文章链接样式挑选面板（和「强调文字」同款 UI） ----------
+         点正文预览里的链接胶囊按钮弹出：色板选颜色、预设选字号、下划线三态，
+         选完自动写回组件的 链接颜色/字号/下划线 字段，Sveltia 照常保存。 */
+      function pickLinkStyle(current) {
+        current = current || {};
+        var color = current.color || '';
+        var size = current.size || '';
+        var deco = current.deco || '';
+        var LINK_COLORS = [{ label: '主题蓝', value: '' }].concat(COLORS);
+        var LINK_SIZES = [{ label: '默认 16px', value: '' },
+          { label: '小字 14px', value: '14px' }, { label: '大字 20px', value: '20px' },
+          { label: '特大 26px', value: '26px' }, { label: '标题 32px', value: '32px' }];
+        var DECOS = [{ label: '默认', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }];
+        return new Promise(function (resolve) {
+          if (!document.getElementById('wb-pick-style')) {
+            var st = document.createElement('style');
+            st.id = 'wb-pick-style';
+            st.textContent = '.wb-pick-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px}' +
+              '.wb-pick-card{width:100%;max-width:360px;background:#fff;border-radius:16px;padding:22px;box-shadow:0 18px 50px rgba(15,23,42,.28);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2430}' +
+              '.wb-pick-card h3{margin:0 0 4px;font-size:16px}' +
+              '.wb-pick-card .sub{color:#8b93a1;font-size:12px;margin-bottom:14px}' +
+              '.wb-pick-prev{padding:14px;border:1px dashed #dfe3ee;border-radius:10px;text-align:center;margin-bottom:14px;min-height:46px}' +
+              '.wb-pick-label{font-size:12px;color:#8b93a1;margin:10px 0 6px}' +
+              '.wb-pick-colors{display:flex;gap:8px;flex-wrap:wrap}' +
+              '.wb-pick-colors button{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}' +
+              '.wb-pick-colors button.on{border-color:#1f2430;box-shadow:0 0 0 2px #fff inset}' +
+              '.wb-pick-sizes{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-sizes button,.wb-pick-decos button{border:1px solid #dfe3ee;background:#fbfcff;border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;color:#475569}' +
+              '.wb-pick-sizes button.on,.wb-pick-decos button.on{border-color:#4a6cf7;background:#eef2ff;color:#3453d4;font-weight:600}' +
+              '.wb-pick-decos{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-act{display:flex;gap:8px;margin-top:18px}' +
+              '.wb-pick-act button{flex:1;border:0;border-radius:10px;padding:10px;cursor:pointer;font:inherit;font-weight:600}' +
+              '.wb-pick-ok{background:#4a6cf7;color:#fff}' +
+              '.wb-pick-no{background:#f1f5f9;color:#64748b}' +
+              '.wb-pick-clear{background:#fff1f2;color:#e11d48;border:1px solid #fecdd3}';
+            document.head.appendChild(st);
+          }
+          var ov = document.createElement('div');
+          ov.className = 'wb-pick-ov';
+          var card = document.createElement('div');
+          card.className = 'wb-pick-card';
+          var html = '<h3>🔗 设置链接样式</h3>' +
+            '<div class="sub">色板选颜色、预设选字号；以后点预览里的链接按钮还能再改</div>' +
+            '<div class="wb-pick-prev" id="wb-lk-prev"></div>' +
+            '<div class="wb-pick-label">颜色</div><div class="wb-pick-colors">';
+          LINK_COLORS.forEach(function (c) {
+            html += '<button type="button" data-c="' + c.value + '" title="' + esc(c.label) + '" style="background:' + (c.value || '#4a6cf7') + '"></button>';
+          });
+          html += '</div><div class="wb-pick-label">字号</div><div class="wb-pick-sizes">';
+          LINK_SIZES.forEach(function (s) {
+            html += '<button type="button" data-z="' + s.value + '">' + esc(s.label) + '</button>';
+          });
+          html += '</div><div class="wb-pick-label">下划线</div><div class="wb-pick-decos">';
+          DECOS.forEach(function (d2) {
+            html += '<button type="button" data-d="' + d2.value + '">' + esc(d2.label) + '</button>';
+          });
+          html += '</div><div class="wb-pick-act">' +
+            '<button type="button" class="wb-pick-no" data-act="no">取消</button>' +
+            '<button type="button" class="wb-pick-clear" data-act="clear">🧹 恢复默认</button>' +
+            '<button type="button" class="wb-pick-ok" data-act="ok">应用</button></div>';
+          card.innerHTML = html;
+          ov.appendChild(card);
+          document.body.appendChild(ov);
+          function paint() {
+            var prev = card.querySelector('#wb-lk-prev');
+            if (prev) {
+              var stl = 'display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:' + (color || '#4a6cf7') + ';color:#fff;text-decoration:' + (deco === 'u' ? 'underline' : deco === 'n' ? 'none' : 'none') + ';font-size:' + (size || '16px');
+              prev.innerHTML = '<span style="' + stl + '">示例文章链接</span>';
+            }
+            var cs = card.querySelectorAll('[data-c]');
+            for (var i = 0; i < cs.length; i++) cs[i].className = (cs[i].getAttribute('data-c') === color ? 'on' : '');
+            var zs = card.querySelectorAll('[data-z]');
+            for (var j = 0; j < zs.length; j++) zs[j].className = (zs[j].getAttribute('data-z') === size ? 'on' : '');
+            var ds = card.querySelectorAll('[data-d]');
+            for (var k = 0; k < ds.length; k++) ds[k].className = (ds[k].getAttribute('data-d') === deco ? 'on' : '');
+          }
+          function done(v) {
+            if (ov.parentNode) ov.parentNode.removeChild(ov);
+            document.removeEventListener('keydown', onKey);
+            resolve(v);
+          }
+          function onKey(e) { if (e.key === 'Escape') done(null); }
+          card.addEventListener('click', function (ev) {
+            var t = ev.target;
+            if (!t || !t.getAttribute) return;
+            var c = t.getAttribute('data-c'); if (c !== null && c !== undefined) { color = c; paint(); return; }
+            var z = t.getAttribute('data-z'); if (z !== null && z !== undefined) { size = z; paint(); return; }
+            var d3 = t.getAttribute('data-d'); if (d3 !== null && d3 !== undefined) { deco = d3; paint(); return; }
+            var a = t.getAttribute('data-act');
+            if (a === 'ok') done({ color: color, size: size, deco: deco });
+            else if (a === 'clear') done({ clear: true });
+            else if (a === 'no') done(null);
+          });
+          ov.addEventListener('click', function (ev) { if (ev.target === ov) done(null); });
+          document.addEventListener('keydown', onKey);
+          paint();
+        });
+      }
+      // 点预览里的链接按钮 → 弹挑选面板 → 写回组件字段（颜色/字号是文本框，下划线是 select）
+      (function () {
+        function setFieldVal(f, val) {
+          if (!f) return;
+          var proto = f.tagName === 'SELECT' ? window.HTMLSelectElement.prototype
+            : f.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype
+              : window.HTMLInputElement.prototype;
+          var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+          setter.call(f, val);
+          f.dispatchEvent(new Event('input', { bubbles: true }));
+          f.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        function cardField(card, keyText) {
+          var secs = card.querySelectorAll('section.field');
+          for (var i = 0; i < secs.length; i++) {
+            var lb = secs[i].querySelector('h4[id$="-label"],label');
+            var t = lb ? (lb.textContent || '') : '';
+            if (t.indexOf(keyText) === 0) {
+              return secs[i].querySelector('input[type="text"],textarea,select');
+            }
+          }
+          return null;
+        }
+        document.addEventListener('click', function (ev) {
+          var link = ev.target && ev.target.closest ? ev.target.closest('[data-wb-postlink]') : null;
+          if (!link) return;
+          var card = link.closest('[data-component-name="x-wb-postlink-html"]');
+          if (!card) return;
+          ev.preventDefault(); ev.stopPropagation();
+          // 读取当前值：优先组件字段，没有就看第一个 a 的内联样式
+          var cur = {
+            color: (cardField(card, '链接颜色') || {}).value || '',
+            size: (cardField(card, '字号') || {}).value || '',
+            deco: (cardField(card, '下划线') || {}).value || ''
+          };
+          pickLinkStyle(cur).then(function (r) {
+            if (!r) return;
+            var v = r.clear ? { color: '', size: '', deco: '' } : r;
+            setFieldVal(cardField(card, '链接颜色'), v.color);
+            setFieldVal(cardField(card, '字号'), v.size);
+            setFieldVal(cardField(card, '下划线'), v.deco);
+          });
+        }, true);
+      })();
 
       /* ---------- 组合格式：颜色/字号组件要保留选区里已有的加粗、斜体 ----------
          问题：颜色、字号是「原子组件」，插入时整段替换选区，
@@ -1789,9 +1932,9 @@
             pattern: /<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>|<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/,
             fields: [
               { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' },
-              { name: 'color', label: '链接颜色（留空＝主题蓝；可填 #ff6600、red）', widget: 'string', required: false },
-              { name: 'size', label: '字号（留空＝默认；可填 16px、1.1em）', widget: 'string', required: false },
-              { name: 'deco', label: '下划线', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
+              { name: 'color', label: '链接颜色（点预览里的链接按钮可挑选；也可手填 #ff6600）', widget: 'string', required: false },
+              { name: 'size', label: '字号（点预览里的链接按钮可挑选；也可手填 16px）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线（点预览里的链接按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
             ],
             toBlock: function (d) { return buildPostLink(d).outerHTML; },
             fromBlock: function (m) { return postLinkFromHtml(m); },
