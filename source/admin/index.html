@@ -134,17 +134,17 @@
   <link rel="preconnect" href="/libs/">
   <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
   <script>
-    /* 图片排版预览 v24：
-       v23 已修好预览实时性与多图串改，但徽标「位置 X」慢一拍：
-       事件监听在捕获阶段读位置，早于 Svelte 更新 aria-checked/class，
-       第一次点击读到旧状态（c），第二次才对。
-       v24 在事件后延后一个 tick 从当前 DOM 重新读位置，只纠正 lastF 与徽标，
-       预览样式逻辑完全不动。
-       原有 v14/v17/v18/v19/v20/v21/v22/v23 逻辑全部保留。 */
+    /* 图片排版预览 v25：
+       v24 修好了徽标慢一拍，但打开已写好的文章时预览位置仍不对：
+       readLive() 里 lastF（localStorage 残留值）无条件压过文章自身保存的位置，
+       且 readCard 只读 input/select，读不到 Svelte 的 button 位置控件。
+       v25：位置优先取文章 DOM 里的真实选中态（floatFromDom），lastF 降级为兜底；
+       卡片被卸载时仍用 lastF，保留 v18 的 15% 修复。
+       原有 v14/v17/v18/v19/v20/v21/v22/v23/v24 逻辑全部保留。 */
     (function () {
-      var VER = 'v24';
+      var VER = 'v25';
       var styleEl = document.createElement('style');
-      styleEl.id = 'wb-img-force-style-v24';
+      styleEl.id = 'wb-img-force-style-v25';
       (document.head || document.documentElement).appendChild(styleEl);
       var badge = document.createElement('div');
       badge.id = 'wb-img-preview-badge';
@@ -211,8 +211,9 @@
       /* v24：从当前 DOM（不是事件目标）读取当前卡片里选中的位置值。
          事件监听在捕获阶段触发时，Svelte 还没更新 aria-checked/class，
          所以延后一个 tick 用这个函数重读，纠正徽标的「位置 X」。 */
-      function floatFromDom() {
-        var card = activeCard && activeCard.isConnected ? activeCard : null;
+      function floatFromDom(forceCard) {
+        var card = forceCard && forceCard.isConnected ? forceCard : null;
+        if (!card) card = activeCard && activeCard.isConnected ? activeCard : null;
         if (!card && document.activeElement) card = cardOf(document.activeElement);
         if (!card) {
           var cards = [].slice.call(document.querySelectorAll('[data-component-name]'))
@@ -366,8 +367,13 @@
         if (card) {
           var v = readCard(card);
           if (v) {
-            // v22：位置以事件目标捕获的值为准，不让 readCard 的 radio 遍历覆盖
-            v.f = lastF || v.f || 'c';
+            // v25：位置优先取「文章里保存的真实选中态」。
+            // readCard 只读 input/select，读不到 Svelte 的 button 位置控件；
+            // lastF 是 localStorage 残留值，打开旧文章时会压过文章自身位置 → 预览错。
+            // 顺序：DOM 真实选中态 > 卡片读到的值 > 记忆值 > 默认居中。
+            var domF = floatFromDom(card);
+            v.f = domF || v.f || lastF || 'c';
+            if (domF) lastF = domF;
             saveLastW(v.w || '', v.f);
             return v;
           }
@@ -462,8 +468,8 @@
           styleEl.textContent = css;
           docs.forEach(function (d) {
             if (d === document) return;
-            var e = d.getElementById('wb-img-force-style-v24');
-            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v24'; (d.head || d.documentElement).appendChild(e); }
+            var e = d.getElementById('wb-img-force-style-v25');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v25'; (d.head || d.documentElement).appendChild(e); }
             e.textContent = css;
           });
         }
