@@ -1,0 +1,3348 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>写作后台 · Sveltia（HTML 富文本 · 主力）</title>
+  <style>
+    body{margin:0;font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;background:#f6f7fb;color:#1f2430}
+    #fallback{max-width:560px;margin:60px auto;padding:24px 26px;background:#fff;border-radius:14px;box-shadow:0 6px 24px rgba(15,23,42,.08)}
+    #fallback h1{font-size:18px;margin:0 0 12px}
+    #fallback code{background:#eef2ff;color:#3f5fe0;padding:1px 5px;border-radius:4px}
+    #fallback a{color:#4a6cf7}
+
+    /* 加载骨架屏：脚本 2.6MB 下载期间显示，避免白屏干等 */
+    #fallback{text-align:center}
+    .wb-load-card{max-width:460px;margin:0 auto}
+    .wb-load-spinner{width:44px;height:44px;margin:6px auto 20px;border-radius:50%;
+      border:4px solid #e3e8f7;border-top-color:#4a6cf7;animation:wb-spin .8s linear infinite}
+    @keyframes wb-spin{to{transform:rotate(360deg)}}
+    .wb-load-card h1{font-size:19px;color:#1f2430;margin:0 0 10px}
+    .wb-load-card p{font-size:13.5px;color:#7c8493;line-height:1.75;margin:0 0 8px}
+    .wb-load-card .wb-load-sub{color:#a3abb9;font-size:12.5px}
+    .wb-load-bar{margin:20px auto 0;width:100%;height:5px;background:#eef2ff;border-radius:99px;overflow:hidden}
+    .wb-load-bar span{display:block;height:100%;width:38%;border-radius:99px;
+      background:linear-gradient(90deg,#4a6cf7,#8aa2f7,#4a6cf7);background-size:200% 100%;
+      animation:wb-load 1.4s ease-in-out infinite}
+    @keyframes wb-load{0%{transform:translateX(-110%)}100%{transform:translateX(370%)}}
+    @media (prefers-reduced-motion: reduce){.wb-load-spinner,.wb-load-bar span{animation:none}}
+
+    /* ============================================================
+       富文本预览兜底样式
+       关键：Sveltia 0.270 的 HTML 转换器在渲染预览时会清洗 style，
+       白名单里有 color / text-align / font-weight，但没有 font-size，
+       所以 inline 的 font-size 在「编辑区预览」里会失效。
+       解决：组件同时写入 class，由这里用 !important 兜底显示；
+       同时 inline 的 font-size 仍保留，保证保存到文件 / 发布后正常。
+       ============================================================ */
+    .wb-fs-14{font-size:14px!important}
+    .wb-fs-16{font-size:16px!important}
+    .wb-fs-20{font-size:20px!important}
+    .wb-fs-26{font-size:26px!important}
+    .wb-fs-32{font-size:32px!important}
+    [data-wb-combo],[data-wb-align],[data-wb-size],[data-wb-color]{margin:6px 0}
+    /* 图片排版预览：宽度走 inline style，对齐靠这里的 class 兜底（float/display 会被清洗） */
+    .wb-img-prev{max-width:100%;height:auto}
+    .wb-img-prev-c{display:block;margin:10px auto}
+    .wb-img-prev-l{float:left;margin:6px 18px 14px 0}
+    .wb-img-prev-r{float:right;margin:6px 0 14px 18px}
+    .wb-callout-hl{border-left:4px solid #2563eb;padding:8px 14px;background:#eff6ff;border-radius:6px;margin:8px 0}
+    .wb-callout-hl[data-wb-callout="注意"]{border-color:#d97706;background:#fffbeb}
+    .wb-callout-hl[data-wb-callout="重点"]{border-color:#7c3aed;background:#f5f3ff}
+    .wb-callout-hl[data-wb-callout="警告"]{border-color:#dc2626;background:#fef2f2}
+    .wb-callout-hl[data-wb-callout="金句"]{border-color:#94a3b8;background:#f8fafc;text-align:center;font-size:1.2em;color:#64748b}
+    .wb-btn-hl{display:inline-block;padding:8px 20px;border-radius:9999px;background:#4a6cf7;color:#fff!important;text-decoration:none}
+    .wb-cap-hl{display:block;text-align:center;font-size:.85em;color:#94a3b8;margin:4px 0}
+    .wb-table-hl{border-collapse:collapse;width:100%;margin:8px 0}
+    .wb-table-hl th,.wb-table-hl td{border:1px solid #cbd5e1;padding:6px 10px}
+    .wb-table-hl th{background:#f1f5f9}
+    /* 新组件后台预览 */
+    [data-wb-2col]{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+    [data-wb-tag]{display:inline-block;padding:2px 10px;border-radius:999px;background:#eef2ff;color:#4a6cf7;font-size:13px;margin:2px 4px 2px 0}
+    [data-wb-jump]{padding:8px 12px;border-radius:8px;background:#f1f5f9;margin:8px 0}
+    [data-wb-jump] a{display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:#4a6cf7;color:#fff;text-decoration:none}
+    [data-wb-postlink]{padding:8px 12px;border-radius:8px;background:#f1f5f9;margin:8px 0}
+    [data-wb-postlink] a{display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:#4a6cf7;color:#fff;text-decoration:none}
+    [data-wb-postlink] a:hover{opacity:.85}
+    [data-wb-tl]{border-left:2px solid #93c5fd;padding-left:14px;margin:8px 0}
+    [data-wb-tl] .wb-tl-h{font-weight:600;color:#2563eb}
+    [data-wb-video]{padding:10px;border:1px dashed #cbd5e1;border-radius:8px;margin:8px 0;color:#64748b;font-size:13px}
+    [data-wb-quote2]{margin:12px 0;padding:14px 18px;border-radius:12px;background:linear-gradient(120deg,#eff6ff,#ecfeff);text-align:center;font-size:1.15em;font-weight:600;color:#334155}
+    [data-wb-prog]{margin:8px 0}
+    [data-wb-prog] .wb-prog-t{height:9px;border-radius:99px;background:#eef2ff;overflow:hidden}
+    [data-wb-prog] .wb-prog-t i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#2563eb,#06b6d4)}
+    [data-wb-prog] .wb-prog-h{display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:3px}
+    /* 进度条颜色：inline background 会被 Sveltia 清洗，用 class + !important 兜底 */
+    .wb-bar-2563eb,.wb-bar-06b6d4,.wb-bar-16a34a,.wb-bar-ea580c,.wb-bar-7c3aed,.wb-bar-dc2626{
+      background-image:none!important}
+    .wb-bar-2563eb{background-color:#2563eb!important}
+    .wb-bar-06b6d4{background-color:#06b6d4!important}
+    .wb-bar-16a34a{background-color:#16a34a!important}
+    .wb-bar-ea580c{background-color:#ea580c!important}
+    .wb-bar-7c3aed{background-color:#7c3aed!important}
+    .wb-bar-dc2626{background-color:#dc2626!important}
+
+    /* 撤销/恢复悬浮按钮：Sveltia 0.270 工具栏没有这两个按钮，
+       这里浮在正文编辑区旁边，用 Lexical 原生 historyUndo/historyRedo 命令。
+       注意：必须用 beforeinput 事件触发，合成 KeyboardEvent 不会生效。 */
+    #wb-history-dock{position:fixed;right:18px;bottom:18px;z-index:9999;display:flex;gap:6px;
+      padding:6px;background:rgba(255,255,255,.96);border:1px solid #d8dee9;border-radius:12px;
+      box-shadow:0 4px 18px rgba(15,23,42,.18)}
+    #wb-history-dock button{font:600 13px/1 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+      padding:9px 13px;border:0;border-radius:8px;background:#4a6cf7;color:#fff;cursor:pointer;
+      box-shadow:0 1px 3px rgba(15,23,42,.15)}
+    #wb-history-dock button:hover{background:#3453d4}
+    #wb-history-dock button:disabled{background:#c3cad6;cursor:not-allowed}
+    #wb-history-dock .wb-hb-redo{background:#64748b}
+    #wb-history-dock .wb-hb-redo:hover{background:#475569}
+    /* 拖动手柄 + 复位按钮：避免悬浮条挡住正文 */
+    #wb-history-dock .wb-hb-handle{display:flex;align-items:center;padding:0 4px;
+      font:600 14px/1 sans-serif;color:#94a3b8;cursor:grab;user-select:none;touch-action:none}
+    #wb-history-dock .wb-hb-handle:active{cursor:grabbing}
+    #wb-history-dock .wb-hb-reset{background:#94a3b8;padding:9px 10px}
+    #wb-history-dock .wb-hb-reset:hover{background:#64748b}
+    #wb-history-dock.wb-hb-dragging{opacity:.92;box-shadow:0 8px 28px rgba(15,23,42,.28)}
+
+    /* 写作后台访问密码门：验证通过前隐藏写作界面 */
+    #wb-admin-gate{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;
+      background:linear-gradient(135deg,#eef2ff 0%,#f6f7fb 50%,#eef2ff 100%);padding:20px}
+    .wb-gate-card{width:100%;max-width:420px;background:#fff;border:1px solid #e3e8f7;border-radius:18px;
+      box-shadow:0 18px 50px rgba(31,36,48,.14);padding:34px 30px 30px;text-align:center}
+    .wb-gate-ico{width:58px;height:58px;margin:0 auto 16px;border-radius:16px;background:#eef2ff;color:#4a6cf7;
+      display:flex;align-items:center;justify-content:center;font-size:28px}
+    .wb-gate-card h1{font-size:19px;margin:0 0 8px;color:#1f2430}
+    .wb-gate-card p{font-size:13.5px;color:#7c8493;line-height:1.7;margin:0 0 22px}
+    .wb-gate-card form{display:block}
+    .wb-gate-row{display:flex;gap:8px}
+    .wb-gate-card input{flex:1 1 auto;min-width:0;padding:11px 13px;border:1px solid #dfe3ee;border-radius:10px;
+      font:inherit;background:#fbfcff;color:#1f2430}
+    .wb-gate-card input:focus{outline:none;border-color:#8aa2f7;background:#fff;box-shadow:0 0 0 3px rgba(74,108,247,.12)}
+    .wb-gate-card button{flex:0 0 auto;border:0;border-radius:10px;padding:11px 22px;background:#4a6cf7;color:#fff;
+      font:inherit;font-weight:600;cursor:pointer}
+    .wb-gate-card button:hover{background:#3453d4}
+    .wb-gate-card button:disabled{opacity:.6;cursor:default}
+    .wb-gate-rem{display:flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;
+      font-size:13px;color:#7c8493;cursor:pointer;user-select:none}
+    .wb-gate-rem input{width:16px;height:16px;flex:0 0 auto;accent-color:#4a6cf7;cursor:pointer}
+    .wb-gate-msg{min-height:20px;font-size:13px;color:#c62828;margin-top:12px}
+    .wb-gate-foot{margin-top:18px;font-size:12px;color:#a3abb9;line-height:1.6}
+    .wb-lock-float{position:fixed;right:18px;bottom:18px;z-index:99999;border:1px solid #dfe3ee;
+      background:rgba(255,255,255,.95);color:#64748b;border-radius:9999px;padding:9px 15px;
+      font:600 12px/1 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer;
+      box-shadow:0 4px 16px rgba(31,36,48,.14)}
+    .wb-lock-float:hover{color:#4a6cf7;border-color:#8aa2f7;background:#fff}
+  </style>
+  <!-- 性能优化：尽早开始下载 2.6MB 主脚本（不等 HTML 解析到 body 中间） -->
+  <link rel="preconnect" href="/libs/">
+  <link rel="preload" as="script" href="/libs/sveltia-270/sveltia-cms.js">
+  <script>
+    /* 图片排版预览 v25：
+       v24 修好了徽标慢一拍，但打开已写好的文章时预览位置仍不对：
+       readLive() 里 lastF（localStorage 残留值）无条件压过文章自身保存的位置，
+       且 readCard 只读 input/select，读不到 Svelte 的 button 位置控件。
+       v25：位置优先取文章 DOM 里的真实选中态（floatFromDom），lastF 降级为兜底；
+       卡片被卸载时仍用 lastF，保留 v18 的 15% 修复。
+       原有 v14/v17/v18/v19/v20/v21/v22/v23/v24 逻辑全部保留。 */
+    (function () {
+      var VER = 'v25';
+      var styleEl = document.createElement('style');
+      styleEl.id = 'wb-img-force-style-v25';
+      (document.head || document.documentElement).appendChild(styleEl);
+      var badge = document.createElement('div');
+      badge.id = 'wb-img-preview-badge';
+      badge.style.cssText = 'position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:7px 11px;border-radius:7px;background:#1d4ed8;color:#fff;font:12px/1.4 sans-serif;box-shadow:0 2px 10px #0005;pointer-events:none;display:block';
+      (document.body || document.documentElement).appendChild(badge);
+
+      function validW(w) {
+        w = String(w == null ? '' : w).trim();
+        return /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w) ? w : '';
+      }
+      /* v18：记住用户输入过的宽度。按文章路径隔离，避免串到别的文章。 */
+      var LS_KEY = 'wb-img-last-w:' + location.pathname + '#' + String(location.hash || '').split('?')[0];
+      function loadLastW() {
+        try {
+          var o = JSON.parse(localStorage.getItem(LS_KEY) || '{}');
+          if (o && typeof o.w === 'string' && Date.now() - (o.t || 0) < 7 * 86400000) return o;
+        } catch (e) {}
+        return {};
+      }
+      var _last = loadLastW();
+      var lastW = _last.w || '';
+      var lastF = ['c', 'l', 'r', 'auto'].indexOf(_last.f) >= 0 ? _last.f : '';
+      function saveLastW(w, f) {
+        lastW = w || '';
+        if (f && ['c', 'l', 'r', 'auto'].indexOf(f) >= 0) lastF = f;
+        try { localStorage.setItem(LS_KEY, JSON.stringify({ w: lastW, f: lastF, t: Date.now() })); } catch (e) {}
+      }
+      function isWidthInput(t) {
+        if (!t || !/^(INPUT|TEXTAREA)$/i.test(t.tagName || '')) return false;
+        if (t.type === 'file') return false;
+        var box = t.closest('[data-field-type], label, .field') || t.parentElement || t;
+        var txt = (box.textContent || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.name || '');
+        return /显示宽度/.test(txt);
+      }
+      /* v20：位置字段也要即时记住，否则卡片被 Sveltia 卸载后只能退回居中 */
+      /* v22：直接从事件目标（含子元素）取位置值，不依赖 readCard 遍历单选组。
+         兼容原生 radio/select，也兼容 Svelte 自定义按钮（data-value / aria-checked）。 */
+      function floatFromEvent(t) {
+        if (!t || !t.closest) return '';
+        var box = t.closest('[data-field-type], label, .field') || t.parentElement || t;
+        var txt = (box.textContent || '') + ' ' + (t.getAttribute && (t.getAttribute('aria-label') || '')) + ' ' + (t.name || '');
+        if (!/位置|环绕/.test(txt)) return '';
+        var cands = [t];
+        if (t.querySelectorAll) {
+          [].slice.call(t.querySelectorAll('input, select, button, [data-value]')).forEach(function (x) { cands.push(x); });
+        }
+        for (var i = 0; i < cands.length; i++) {
+          var el = cands[i];
+          var on = true;
+          if (el.type === 'radio' || el.type === 'checkbox') on = !!el.checked;
+          else if (el.getAttribute) {
+            if (el.getAttribute('aria-checked') === 'false') on = false;
+            if (/unchecked/.test(String(el.className || ''))) on = false;
+          }
+          if (!on) continue;
+          var vals = [el.value, el.getAttribute && el.getAttribute('data-value')];
+          for (var k = 0; k < vals.length; k++) {
+            var v = String(vals[k] || '');
+            if (['c', 'l', 'r', 'auto'].indexOf(v) >= 0) return v;
+          }
+        }
+        return '';
+      }
+      /* v24：从当前 DOM（不是事件目标）读取当前卡片里选中的位置值。
+         事件监听在捕获阶段触发时，Svelte 还没更新 aria-checked/class，
+         所以延后一个 tick 用这个函数重读，纠正徽标的「位置 X」。 */
+      function floatFromDom(forceCard) {
+        var card = forceCard && forceCard.isConnected ? forceCard : null;
+        if (!card) card = activeCard && activeCard.isConnected ? activeCard : null;
+        if (!card && document.activeElement) card = cardOf(document.activeElement);
+        if (!card) {
+          var cards = [].slice.call(document.querySelectorAll('[data-component-name]'))
+            .filter(function (c) { return /显示宽度/.test(c.textContent || ''); });
+          card = cards[cards.length - 1] || null;
+        }
+        if (!card) return '';
+        var found = '';
+        [].slice.call(card.querySelectorAll('input, select, button, [data-value]')).forEach(function (el) {
+          if (found) return;
+          var box = el.closest('[data-field-type], label, .field') || el.parentElement || el;
+          var txt = (box.textContent || '') + ' ' + (el.getAttribute && (el.getAttribute('aria-label') || '')) + ' ' + (el.name || '');
+          if (!/位置|环绕/.test(txt)) return;
+          var on = true;
+          if (el.type === 'radio' || el.type === 'checkbox') on = !!el.checked;
+          else if (el.getAttribute) {
+            if (el.getAttribute('aria-checked') === 'false') on = false;
+            if (/unchecked/.test(String(el.className || ''))) on = false;
+          }
+          if (!on) return;
+          var vals = [el.value, el.getAttribute && el.getAttribute('data-value')];
+          for (var k = 0; k < vals.length; k++) {
+            var v = String(vals[k] || '');
+            if (['c', 'l', 'r', 'auto'].indexOf(v) >= 0) { found = v; return; }
+          }
+        });
+        return found;
+      }
+      /* v19：只认右侧正文预览里的 blob 图；左侧上传控件缩略图一律排除。
+         诊断实测：正文大图父级是 <P>，祖先含 div.preview；
+         左侧缩略图在 .drop-target / .field-wrapper / section.field / .tile 内。 */
+      function isBlobPreview(img) {
+        var s = String((img.getAttribute && img.getAttribute('src')) || '');
+        if (!/^blob:/i.test(s) || img.naturalWidth <= 0) return false;
+        if (img.closest && (img.closest('.drop-target') || img.closest('.field-wrapper') ||
+            img.closest('section.field') || img.closest('.tile'))) return false;
+        var p = img.parentElement;
+        if (p && /^P$/i.test(p.tagName || '')) return true;
+        return !!(img.closest && img.closest('div.preview') && !img.closest('.tile'));
+      }
+      /* v16 兜底：从输入框里提取图片文件名（如 /img/1111y.png → 1111y.png）。
+         用于 Sveltia 清洗掉 data-wb-img / ?w= 后，仍能按文件名在预览区找回大图。 */
+      function fileNameOf(v) {
+        var m = String(v || '').match(/([^\/?#]+\.(?:png|jpe?g|gif|webp|avif|svg|bmp))(?:[?#]|$)/i);
+        return m ? m[1] : '';
+      }
+      function esc(s) { return String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"'); }
+      function keyOf(src) {
+        src = String(src || '').split(/[?#]/)[0];
+        var k = src.split('/').pop() || '';
+        try { k = decodeURIComponent(k); } catch (e) {}
+        return k;
+      }
+      /* 是不是「图片排版组件生成的图」：带标记、带 class、或 src 带尺寸参数。
+         上传控件的缩略图三者都没有 → 绝不会被误伤。 */
+      function isCompImg(img) {
+        if (img.hasAttribute('data-wb-img')) return true;
+        if (/(^|\s)wb-img-prev(\s|$)/.test(String(img.className || ''))) return true;
+        // v17 关键：Sveltia 字段变化后会用 DOMPurify 重渲染预览图，
+        // data-* / class / ?w= 都会被清掉，只有 style 里的 width 在白名单中保留。
+        // buildImg 写了 width + max-width:100% + height:auto，这是一组独有特征，
+        // 靠它识别被清洗后的组件图。
+        var st = String(img.getAttribute('style') || '');
+        if (/\bwidth\s*:\s*\d{1,4}(?:\.\d+)?(?:%|px)/i.test(st) && /max-width\s*:\s*100%/i.test(st)) return true;
+        var s = String(img.getAttribute('src') || '');
+        if (/[?#&]w=[0-9]{1,4}(?:%25|%|px)/i.test(s) || /[?#&]f=(?:c|l|r|auto)(?:[&#]|$)/i.test(s)) return true;
+        // v19：只在记住了宽度时，认右侧正文预览里的 blob 大图（排除左侧缩略图）
+        if (lastW && isBlobPreview(img)) return true;
+        return false;
+      }
+      /* v20：与前台 wb-post.js 一致，auto 按宽度换算：≤70% 左环绕，否则居中 */
+      function normF(f, w) {
+        if (f && f !== 'auto') return f;
+        var str = String(w || '');
+        var n = parseFloat(str);
+        return (n > 0 && n <= 70 && !/px$/i.test(str)) ? 'l' : 'c';
+      }
+      function decl(w, f) {
+        var s = 'width:' + w + '!important;min-width:0!important;max-width:100%!important;box-sizing:border-box!important;height:auto!important;display:block!important;';
+        if (f === 'c') s += 'float:none!important;margin:10px auto!important;';
+        else if (f === 'l') s += 'float:left!important;margin:6px 18px 14px 0!important;';
+        else if (f === 'r') s += 'float:right!important;margin:6px 0 14px 18px!important;';
+        return s;
+      }
+      function fromSrc(img) {
+        var src = String(img.getAttribute('src') || '');
+        var m = src.match(/[?#&]w=([0-9]{1,4}(?:\.[0-9]+)?)(%25|%|px)?/i);
+        var w = m ? m[1] + ((m[2] || '').toLowerCase() === 'px' ? 'px' : '%') : '';
+        var n = src.match(/[?#&]f=([a-z]+)/i);
+        // v17：src 参数被清洗时，从 data-wb-w / style.width 兜底读宽度
+        if (!w) w = validW(img.getAttribute('data-wb-w'));
+        if (!w) {
+          var sm = String(img.getAttribute('style') || '').match(/\bwidth\s*:\s*(\d{1,4}(?:\.\d+)?(%|px))/i);
+          if (sm) w = validW(sm[1]);
+        }
+        return { w: w, f: n ? n[1] : (img.getAttribute('data-wb-f') || '') };
+      }
+      /* 只认「当前正在编辑」的图片组件，避免多个组件时互相串值 */
+      var activeCard = null;
+      /* v23：记录当前正在编辑的那张图的 blob 地址/文件名，
+         避免把 A 的宽度/位置套到 B 上。 */
+      var targetBlob = '', targetKey = '';
+      function captureTarget(t) {
+        var card = cardOf(t) || (t && t.closest && t.closest('[data-component-name]'));
+        if (!card) return;
+        [].slice.call(card.querySelectorAll('input')).forEach(function (inp) {
+          var v = String(inp.value || '');
+          if (/^blob:/i.test(v)) targetBlob = v;
+          var k = fileNameOf(v);
+          if (k) targetKey = k;
+        });
+        [].slice.call(card.querySelectorAll('img')).forEach(function (im) {
+          var s = String(im.getAttribute('src') || '');
+          if (/^blob:/i.test(s)) targetBlob = s;
+        });
+      }
+      function cardOf(el) {
+        if (!el || !el.closest) return null;
+        var c = el.closest('[data-component-name]');
+        return (c && /显示宽度/.test(c.textContent || '')) ? c : null;
+      }
+      function readCard(card) {
+        if (!card) return null;
+        var w = '', f = '', key = '';
+        card.querySelectorAll('input, select, textarea').forEach(function (inp) {
+          if (inp.type === 'file') return;
+          var box = inp.closest('[data-field-type], label, .field') || inp.parentElement || inp;
+          var txt = (box.textContent || '') + ' ' + (inp.getAttribute('aria-label') || '') + ' ' + (inp.name || '');
+          if (!w && /显示宽度/.test(txt)) w = validW(inp.value);
+          // v21：位置是单选按钮组，必须取选中项，不能拿第一个 radio 的 value
+          if (!f && /位置|环绕/.test(txt)) {
+            var fv = (inp.type === 'radio' || inp.type === 'checkbox') ? (inp.checked ? inp.value : '') : inp.value;
+            if (['c', 'l', 'r', 'auto'].indexOf(fv) >= 0) f = fv;
+          }
+          // v16：抓当前组件的图片文件名，供识别失败时按名字找回预览大图
+          if (!key) {
+            var k = fileNameOf(inp.value);
+            if (k) key = k;
+          }
+        });
+        return w ? { w: w, f: f || 'c', key: key } : null;
+      }
+      function readLive() {
+        var card = activeCard && activeCard.isConnected ? activeCard : null;
+        if (!card && document.activeElement) card = cardOf(document.activeElement);
+        if (!card) {
+          var cards = [].slice.call(document.querySelectorAll('[data-component-name]'))
+            .filter(function (c) { return /显示宽度/.test(c.textContent || ''); });
+          card = cards[cards.length - 1] || null;
+        }
+        if (card) {
+          var v = readCard(card);
+          if (v) {
+            // v25：位置优先取「文章里保存的真实选中态」。
+            // readCard 只读 input/select，读不到 Svelte 的 button 位置控件；
+            // lastF 是 localStorage 残留值，打开旧文章时会压过文章自身位置 → 预览错。
+            // 顺序：DOM 真实选中态 > 卡片读到的值 > 记忆值 > 默认居中。
+            var domF = floatFromDom(card);
+            v.f = domF || v.f || lastF || 'c';
+            if (domF) lastF = domF;
+            saveLastW(v.w || '', v.f);
+            return v;
+          }
+        }
+        // 兜底：从组件图自身的参数读，绝不猜其它字段的百分比
+        var found = null;
+        document.querySelectorAll('img').forEach(function (im) {
+          if (!found && isCompImg(im)) { var q = fromSrc(im); if (q.w) found = { w: q.w, f: q.f || lastF || 'c' }; }
+        });
+        // v20：卡片和图都被重渲染清掉时，用用户最后一次输入的宽度和位置
+        return found || { w: lastW, f: lastF || 'c', key: '' };
+      }
+      function styleImg(img, w, f) {
+        var s = img.style;
+        s.setProperty('width', w, 'important');
+        s.setProperty('min-width', '0', 'important');
+        s.setProperty('max-width', '100%', 'important');
+        s.setProperty('box-sizing', 'border-box', 'important');
+        s.setProperty('height', 'auto', 'important');
+        s.setProperty('display', 'block', 'important');
+        s.setProperty('float', f === 'l' ? 'left' : f === 'r' ? 'right' : 'none', 'important');
+        s.setProperty('margin', f === 'c' ? '10px auto' : f === 'l' ? '6px 18px 14px 0' : f === 'r' ? '6px 0 14px 18px' : '', 'important');
+      }
+
+      var lastCss = '', badgeText = '';
+      function setBadge(t) {
+        if (t === badgeText) return;
+        badgeText = t;
+        badge.textContent = t;
+      }
+      function apply() {
+        var live = readLive();
+        // 主文档 + 所有同源 iframe（Sveltia 预览面板可能是 iframe）
+        var docs = [document];
+        [].slice.call(document.querySelectorAll('iframe')).forEach(function (fr) {
+          try { var d = fr.contentDocument; if (d && d.body) docs.push(d); } catch (e) {}
+        });
+        var comps = [];
+        docs.forEach(function (d) {
+          [].slice.call(d.querySelectorAll('img')).forEach(function (im) { if (isCompImg(im)) comps.push(im); });
+        });
+
+        // v16 兜底：若一张都没识别到（Sveltia 清洗了 data-wb-img / ?w=），
+        // 用当前卡片里的文件名去预览区找回大图——但排除组件卡片内的缩略图，绝不再误伤。
+        if (!comps.length && live.key) {
+          docs.forEach(function (d) {
+            [].slice.call(d.querySelectorAll('img')).forEach(function (im) {
+              if (comps.indexOf(im) >= 0) return;
+              if (im.closest('[data-component-name], [data-field-type], label')) return; // 卡片内缩略图，跳过
+              var s = String(im.getAttribute('src') || '');
+              if (s.indexOf(live.key) >= 0) comps.push(im);
+            });
+          });
+        }
+
+        // ① 每张组件图：v23 只把当前输入应用到"正在编辑的那张图"，
+        //    其它图继续用各自 HTML 里的 ?w=/?f= 标记，不再被 A 的设置串改。
+        var applied = 0, widths = [];
+        comps.forEach(function (img) {
+          var q = fromSrc(img);
+          var abs = String(img.src || img.getAttribute('src') || '');
+          var raw = String(img.getAttribute('src') || '');
+          var isTarget = targetBlob
+            ? (abs === targetBlob || raw === targetBlob)
+            : (targetKey ? (abs.indexOf(targetKey) >= 0 || raw.indexOf(targetKey) >= 0) : true);
+          var w = (isTarget && live.w) ? live.w : q.w;
+          var f = normF((isTarget && live.f) ? live.f : (q.f || 'c'), w);
+          if (!w) return;
+          try {
+            styleImg(img, w, f);
+            if (isTarget && live.w) { try { img.classList.add('wb-live-target'); } catch (e) {} }
+            else { try { img.classList.remove('wb-live-target'); } catch (e) {} }
+            applied++;
+            var rr = img.getBoundingClientRect && img.getBoundingClientRect();
+            if (rr && rr.width > 2) {
+              var win = img.ownerDocument && img.ownerDocument.defaultView ? img.ownerDocument.defaultView : window;
+              widths.push(win.getComputedStyle(img).width);
+            }
+          } catch (e) {}
+        });
+
+        // ② CSS 规则：只针对组件图标记，绝不再用文件名模糊匹配（那会误伤缩略图）。
+        //    主文档注入一份；每个同源 iframe 也注入一份（样式在 iframe 内才生效）。
+        var rules = [];
+        // v23：只给"当前目标图"注入规则，绝不再让所有组件图一起变
+        if (live.w) {
+          rules.push('img.wb-live-target{' + decl(live.w, normF(live.f || 'c', live.w)) + '}');
+        }
+        var css = rules.join('\n');
+        if (css !== lastCss) {
+          lastCss = css;
+          styleEl.textContent = css;
+          docs.forEach(function (d) {
+            if (d === document) return;
+            var e = d.getElementById('wb-img-force-style-v25');
+            if (!e) { e = d.createElement('style'); e.id = 'wb-img-force-style-v25'; (d.head || d.documentElement).appendChild(e); }
+            e.textContent = css;
+          });
+        }
+
+        // v19：记录实际命中的目标，便于下次一眼看出认到的是左侧缩略图还是右侧大图
+        window.__wbImgTargets = comps.map(function (im) {
+          return {
+            parent: im.parentElement ? im.parentElement.tagName : '',
+            tile: !!(im.closest && im.closest('.tile')),
+            field: !!(im.closest && (im.closest('.drop-target') || im.closest('.field-wrapper') || im.closest('section.field'))),
+            src: String(im.getAttribute('src') || '').slice(0, 80),
+            width: im.style ? im.style.width : ''
+          };
+        });
+        window.__wbImgPreview = live;
+        setBadge('🖼 ' + VER + '｜字段 ' + (live.w || '未读到') + '｜位置 ' + (live.f || '-') + '｜组件图 ' + comps.length + '｜已应用 ' + applied + '｜宽[' + widths.slice(0, 3).join(',') + ']');
+      }
+
+      /* v24：捕获阶段读到的是 Svelte 更新前的旧位置，延后一个 tick 从当前 DOM 重读，
+         纠正徽标的「位置 X」。只读位置、只在变化时 apply，预览样式逻辑不动。 */
+      var posTimer = null;
+      function schedulePosRecheck() {
+        if (posTimer) clearTimeout(posTimer);
+        posTimer = setTimeout(function () {
+          posTimer = null;
+          var nf = floatFromDom();
+          if (nf && nf !== lastF) { saveLastW(lastW, nf); apply(); }
+        }, 0);
+      }
+
+      ['input', 'change', 'focusin', 'click'].forEach(function (ev) {
+        document.addEventListener(ev, function (e) {
+          // v22：卡片可能已被 Sveltia 卸载，宽度/位置都直接从事件目标取
+          if (isWidthInput(e.target)) saveLastW(validW(e.target.value), lastF);
+          var ef = floatFromEvent(e.target);
+          if (ef) saveLastW(lastW, ef);
+          if (cardOf(e.target)) activeCard = cardOf(e.target);
+          // v23：记下当前编辑的是哪张图，避免串改其它图片
+          captureTarget(e.target);
+          apply();
+          // v24：延后重读位置，修正徽标慢一拍
+          schedulePosRecheck();
+        }, true);
+      });
+      var mo = new MutationObserver(function () { apply(); });
+      mo.observe(document.documentElement, {
+        childList: true, subtree: true,
+        // v23：绝不能监听 style —— 脚本自己写 style 会再次触发 apply，形成自激循环
+        attributes: true, attributeFilter: ['src', 'data-wb-w', 'data-wb-f']
+      });
+      setInterval(apply, 400);
+      apply();
+    })();
+  </script>
+  <script>window.CMS_MANUAL_INIT = true;</script>
+  <!-- 性能优化：注册 Service Worker，把 CMS 脚本缓存到本机，第二次进后台秒开 -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        // 放到 load 之后再缓存：避免和 CMS 主脚本抢带宽，拖慢首次进入后台
+        navigator.serviceWorker.getRegistrations().then(function (regs) {
+          return Promise.all(regs.map(function (r) {
+            try {
+              var u = (r.active && r.active.scriptURL) || (r.installing && r.installing.scriptURL) || '';
+              if (/\/admin\/sw\.js$/.test(u)) return r.unregister();
+            } catch (e) {}
+            return null;
+          }));
+        }).catch(function () {}).then(function () {
+          return navigator.serviceWorker.register('/sw.js');
+        }).catch(function () {});
+      });
+    }
+  </script>
+  <!-- 访问密码 hash（构建时由 scripts/admin-gate.js 内联填入；空＝无密码） -->
+  <!--WB_HASH_START--><script>window.__WB_ADMIN_HASH__="87af7229d6e32d18baedeac279d4327a0dfbd69d395b3b0b9cbe0ca6210716b7";</script><!--WB_HASH_END-->
+<!--WB_ORDER_START--><script>window.__WB_EDITOR_ORDER__=["wb-em-html","wb-clear-html","wb-ic-color","wb-ic-size","wb-combo-html","wb-align-html","wb-callout-html","wb-button-html","wb-caption-html","wb-hr-html","wb-table-html","wb-postlink-html","wb-color-html","wb-size-html","code-block","image","wb-image-html","wb-fold-html","wb-2col-html","wb-tag-html","wb-jump-html","wb-tl-html","wb-video-html","wb-quote2-html","wb-prog-html"];</script><!--WB_ORDER_END-->
+</head>
+<body>
+  <!-- 写作后台访问密码门：没设密码时不显示，设了就先挡住 -->
+  <div id="wb-admin-gate" style="display:none">
+    <div class="wb-gate-card">
+      <div class="wb-gate-ico">✍️</div>
+      <h1>这是写作后台</h1>
+      <p>输入访问密码后才能进入。<br>忘记密码去 <b>/admin</b> 的「站点设置 → 联系方式与页面密码」里看，或来问我。</p>
+      <form id="wb-gate-form" autocomplete="off">
+        <div class="wb-gate-row">
+          <input type="password" id="wb-gate-pw" placeholder="访问密码" autocomplete="current-password">
+          <button type="submit" id="wb-gate-go">进入</button>
+        </div>
+        <label class="wb-gate-rem"><input type="checkbox" id="wb-gate-remember"><span>记住密码（这台设备下次免输，公用电脑别勾）</span></label>
+      </form>
+      <div class="wb-gate-msg" id="wb-gate-msg"></div>
+      <div class="wb-gate-foot">写作后台本身还需要 GitHub 令牌登录，这层只是额外确认。</div>
+    </div>
+  </div>
+
+  <div id="fallback">
+    <div class="wb-load-card">
+      <div class="wb-load-spinner"></div>
+      <h1>写作后台正在加载…</h1>
+      <p>正在载入编辑器组件（约 2.6MB）。<br>首次打开或刚更新后较慢，取决于网络，请耐心等待。</p>
+      <p class="wb-load-sub">加载过一次会缓存到本机，之后正常进入（不要按 Ctrl+F5 强制刷新）即可秒开。</p>
+      <div class="wb-load-bar"><span></span></div>
+    </div>
+  </div>
+
+  <!-- 撤销/恢复悬浮按钮（正文工具栏没有这两个，靠原生 history 命令实现） -->
+  <div id="wb-history-dock" title="撤销 / 恢复（也可直接用 Ctrl+Z / Ctrl+Y）">
+    <span class="wb-hb-handle" id="wb-history-handle" title="拖动这里可以挪位置；双击手柄或点 ⟲ 复位">⠿</span>
+    <button type="button" id="wb-history-undo" title="撤销上一步（Ctrl+Z）">↶ 上一步</button>
+    <button type="button" id="wb-history-redo" class="wb-hb-redo" title="恢复下一步（Ctrl+Y）">↷ 下一步</button>
+    <button type="button" id="wb-history-reset" class="wb-hb-reset" title="复位到右下角">⟲</button>
+  </div>
+
+  <!-- 悬浮条位置可拖动：拖手柄移动，自动记住位置，点 ⟲ 复位 -->
+  <script>
+    (function () {
+      var dock = document.getElementById('wb-history-dock');
+      var handle = document.getElementById('wb-history-handle');
+      var resetBtn = document.getElementById('wb-history-reset');
+      if (!dock || !handle) return;
+      // v31：旧版存绝对像素坐标，窗口一缩放就按新尺寸 clamp，悬浮条会往边上「乱跑」，
+      // 而且每次 resize 都 save 一次，坐标会逐次漂移。改存 0~1 的相对比例，
+      // 缩放时按同一比例重新摆位，不再写回 localStorage（杜绝漂移）。
+      var KEY = 'wb-history-dock-pos-v2';
+      var OLD_KEY = 'wb-history-dock-pos-v1';
+
+      function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+      function avail() {
+        var w = dock.offsetWidth || 240, h = dock.offsetHeight || 44;
+        return { aw: Math.max(0, window.innerWidth - w - 16), ah: Math.max(0, window.innerHeight - h - 16) };
+      }
+      function save(rx, ry) { try { localStorage.setItem(KEY, JSON.stringify({ rx: rx, ry: ry })); } catch (e) {} }
+      function load() {
+        try {
+          var p = JSON.parse(localStorage.getItem(KEY) || 'null');
+          if (p && typeof p.rx === 'number' && typeof p.ry === 'number') return p;
+          // 兼容旧版绝对坐标：升级成比例后删掉旧键（否则复位后又冒出来）
+          var o = JSON.parse(localStorage.getItem(OLD_KEY) || 'null');
+          if (o && typeof o.x === 'number' && typeof o.y === 'number') {
+            var a = avail();
+            var p2 = { rx: clamp01((o.x - 8) / (a.aw || 1)), ry: clamp01((o.y - 8) / (a.ah || 1)) };
+            save(p2.rx, p2.ry);
+            try { localStorage.removeItem(OLD_KEY); } catch (e2) {}
+            return p2;
+          }
+        } catch (e) {}
+        return null;
+      }
+      function placeRatio(rx, ry) {
+        var a = avail();
+        dock.style.left = (8 + clamp01(rx) * a.aw) + 'px';
+        dock.style.top = (8 + clamp01(ry) * a.ah) + 'px';
+        dock.style.right = 'auto';
+        dock.style.bottom = 'auto';
+      }
+      function place(x, y) {
+        var a = avail();
+        placeRatio(clamp01((x - 8) / (a.aw || 1)), clamp01((y - 8) / (a.ah || 1)));
+      }
+      function resetPos() {
+        dock.style.left = ''; dock.style.top = '';
+        dock.style.right = ''; dock.style.bottom = '';
+        try { localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY); } catch (e) {}
+      }
+
+      var saved = load();
+      if (saved) placeRatio(saved.rx, saved.ry);
+
+      var dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+      handle.addEventListener('pointerdown', function (e) {
+        dragging = true;
+        var r = dock.getBoundingClientRect();
+        ox = r.left; oy = r.top; sx = e.clientX; sy = e.clientY;
+        dock.classList.add('wb-hb-dragging');
+        try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      });
+      handle.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        place(ox + (e.clientX - sx), oy + (e.clientY - sy));
+      });
+      function endDrag(e) {
+        if (!dragging) return;
+        dragging = false;
+        dock.classList.remove('wb-hb-dragging');
+        var r = dock.getBoundingClientRect(), a = avail();
+        save(clamp01((r.left - 8) / (a.aw || 1)), clamp01((r.top - 8) / (a.ah || 1)));
+        try { handle.releasePointerCapture(e.pointerId); } catch (err) {}
+      }
+      handle.addEventListener('pointerup', endDrag);
+      handle.addEventListener('pointercancel', endDrag);
+      handle.addEventListener('dblclick', function (e) { e.preventDefault(); resetPos(); });
+      if (resetBtn) resetBtn.addEventListener('click', function () { resetPos(); });
+      window.addEventListener('resize', function () {
+        if (!dock.style.left) return; // 还没拖过，CSS 右下角自适应，不用管
+        var p = load();
+        if (p) placeRatio(p.rx, p.ry); // 只重摆，不 save，避免逐次漂移
+      });
+    })();
+  </script>
+
+  <!-- 体验沙盒专用：Sveltia 0.270 最新版（正式 /cms/ 仍用 0.265，互不影响） -->
+  <script async src="/libs/sveltia-270/sveltia-cms.js"></script>
+  <script>
+    (function () {
+      var LOADED = [];
+      window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
+      window.__WB_COMPONENTS_V = 'v41'; // 组件注册脚本标记（v41=站内文章链接新窗口打开）
+
+      function esc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+      }
+      // 把 20px 这样的值转成 class 后缀 20
+      function sizeSuffix(s) {
+        return String(s || '20px').replace(/[^0-9]/g, '') || '20';
+      }
+      function sizeClass(s) { return 'wb-fs-' + sizeSuffix(s); }
+      function sizeFromClass(el) {
+        var m = String(el.getAttribute('class') || '').match(/wb-fs-(\d+)/);
+        return m ? m[1] + 'px' : '';
+      }
+      // 解析 style 里的某个属性
+      function styleVal(el, prop) {
+        var s = (el.getAttribute('style') || '').toLowerCase();
+        var m = s.match(new RegExp('(?:^|;)\\s*' + prop + '\\s*:\\s*([^;]+)'));
+        return m ? m[1].trim() : '';
+      }
+      // 用 template 安全地装入文字（允许内嵌简单 HTML）
+      function setHtml(el, text) {
+        var t = document.createElement('template');
+        t.innerHTML = text || '';
+        el.appendChild(t.content);
+        return el;
+      }
+      function el(tag, attrs, html) {
+        var e = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+        if (html != null) setHtml(e, html);
+        return e;
+      }
+      var COLORS = [
+        { label: '红色', value: '#e60000' }, { label: '橙色', value: '#ea580c' },
+        { label: '绿色', value: '#16a34a' }, { label: '蓝色', value: '#2563eb' },
+        { label: '紫色', value: '#7c3aed' }, { label: '深灰', value: '#334155' }
+      ];
+      var SIZES = [
+        { label: '小字 14px', value: '14px' }, { label: '正文 16px', value: '16px' },
+        { label: '大字 20px', value: '20px' }, { label: '特大 26px', value: '26px' },
+        { label: '标题 32px', value: '32px' }
+      ];
+      var ALIGNS = [
+        { label: '居中', value: 'center' }, { label: '左对齐', value: 'left' }, { label: '右对齐', value: 'right' }
+      ];
+      // 仅作「🔗 选文章」面板的初始兜底列表（面板会在线拉最新覆盖）；
+      // v32 起站内链接组件本身不再依赖这份固定列表
+      var POSTS = [
+        { label: '你好，世界', value: '/2026/11/10/你好，世界/' },
+        { label: '一点闲言碎语', value: '/2026/11/11/一点闲言碎语/' },
+        { label: '测试', value: '/2026/11/18/测试/' }
+      ];
+      // 给「🔗 选文章」面板复用（构建时注入的初始列表；面板还能在线拉取最新）
+      window.__WB_POSTS__ = POSTS;
+
+      /* ---------- 组合强调：一次设颜色+字号，点击已插入的文字还能再改 ----------
+         Sveltia 内部对 inline 组件的 onInsert / onEdit 都是 `await` 调用的，
+         所以这里可以弹一个面板等用户选完再返回数据。 */
+      function emHtml(d) {
+        d = d || {};
+        var color = d.color || '#e60000', size = d.size || '20px';
+        var text = d.text == null ? '强调文字' : d.text;
+        var key = 'em-' + String(color).replace(/[^0-9a-zA-Z]/g, '') + '-' + String(size).replace(/[^0-9]/g, '');
+        var span = el('span', {
+          'data-wb-em': key,
+          'class': 'wb-inline ' + sizeClass(size),
+          'style': 'color:' + color + ';font-size:' + size + ';'
+        });
+        setHtml(span, (d.html != null && d.html !== '') ? d.html : esc(text));
+        return span.outerHTML;
+      }
+      function emFrom(node) {
+        return {
+          text: node.textContent || '',
+          html: node.innerHTML || '',
+          color: styleVal(node, 'color') || '#e60000',
+          size: styleVal(node, 'font-size') || sizeFromClass(node) || '20px'
+        };
+      }
+      // mode = 'color' 只显示颜色、'size' 只显示字号、其它＝两者都显示
+      function pickStyle(current, sampleText, mode) {
+        return new Promise(function (resolve) {
+          if (!document.getElementById('wb-pick-style')) {
+            var st = document.createElement('style');
+            st.id = 'wb-pick-style';
+            st.textContent =
+              '.wb-pick-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px}' +
+              '.wb-pick-card{width:100%;max-width:360px;background:#fff;border-radius:16px;padding:22px;box-shadow:0 18px 50px rgba(15,23,42,.28);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2430}' +
+              '.wb-pick-card h3{margin:0 0 4px;font-size:16px}' +
+              '.wb-pick-card .sub{color:#8b93a1;font-size:12px;margin-bottom:14px}' +
+              '.wb-pick-prev{padding:14px;border:1px dashed #dfe3ee;border-radius:10px;text-align:center;margin-bottom:14px;min-height:46px;word-break:break-all}' +
+              '.wb-pick-label{font-size:12px;color:#8b93a1;margin:10px 0 6px}' +
+              '.wb-pick-colors{display:flex;gap:8px;flex-wrap:wrap}' +
+              '.wb-pick-colors button{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}' +
+              '.wb-pick-colors button.on{border-color:#1f2430;box-shadow:0 0 0 2px #fff inset}' +
+              '.wb-pick-sizes{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-sizes button{border:1px solid #dfe3ee;background:#fbfcff;border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;color:#475569}' +
+              '.wb-pick-sizes button.on{border-color:#4a6cf7;background:#eef2ff;color:#3453d4}' +
+              '.wb-pick-fmts{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-fmts button{border:1px solid #dfe3ee;background:#fbfcff;border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;color:#475569}' +
+              '.wb-pick-fmts button.on{border-color:#4a6cf7;background:#eef2ff;color:#3453d4;font-weight:600}' +
+              '.wb-pick-act{display:flex;gap:8px;margin-top:18px}' +
+              '.wb-pick-act button{flex:1;border:0;border-radius:10px;padding:10px;cursor:pointer;font:inherit;font-weight:600}' +
+              '.wb-pick-ok{background:#4a6cf7;color:#fff}' +
+              '.wb-pick-no{background:#f1f5f9;color:#64748b}' +
+              '.wb-pick-clear{background:#fff1f2;color:#e11d48;border:1px solid #fecdd3}' +
+              '.wb-pick-act.wb-pick-three button{font-size:13px;padding:9px 4px}';
+            document.head.appendChild(st);
+          }
+          var color = (current && current.color) || '#e60000';
+          var size = (current && current.size) || '20px';
+          var text = (sampleText == null || sampleText === '') ? '示例文字' : sampleText;
+          // 富文本内容：优先用组件里存下来的 html，没有就用纯文字
+          var baseHtml = (current && current.html) ? current.html : esc(text);
+          var baseFmt = (current && current.fmt) ? current.fmt : wbDetectFmt(baseHtml);
+          var fmt = {
+            bold: !!baseFmt.bold, italic: !!baseFmt.italic,
+            underline: !!baseFmt.underline, strike: !!baseFmt.strike
+          };
+          var ov = document.createElement('div');
+          ov.className = 'wb-pick-ov';
+          var card = document.createElement('div');
+          card.className = 'wb-pick-card';
+          var showColor = mode !== 'size', showSize = mode !== 'color';
+          var title = mode === 'color' ? '🖍 设置文字颜色' : mode === 'size' ? '🔤 设置文字大小' : '🎯 强调这段文字';
+          var sub = mode === 'color' ? '选一个颜色；勾选格式可与加粗、斜体叠加；以后点这段文字还能再改'
+            : mode === 'size' ? '选一个字号；勾选格式可与加粗、斜体叠加；以后点这段文字还能再改'
+              : '一次设好颜色、字号和格式；以后点这段文字还能再改';
+          var html = '<h3>' + title + '</h3>' +
+            '<div class="sub">' + sub + '</div>' +
+            '<div class="wb-pick-prev" id="wb-pick-prev"></div>';
+          if (showColor) {
+            html += '<div class="wb-pick-label">颜色</div><div class="wb-pick-colors">';
+            COLORS.forEach(function (c) {
+              html += '<button type="button" data-c="' + c.value + '" title="' + esc(c.label) + '" style="background:' + c.value + '"></button>';
+            });
+            html += '</div>';
+          }
+          if (showSize) {
+            html += '<div class="wb-pick-label">字号</div><div class="wb-pick-sizes">';
+            SIZES.forEach(function (s) {
+              html += '<button type="button" data-z="' + s.value + '">' + esc(s.label) + '</button>';
+            });
+            html += '</div>';
+          }
+          html += '<div class="wb-pick-label">格式（可与颜色、字号叠加）</div><div class="wb-pick-fmts">' +
+            '<button type="button" data-f="bold">加粗</button>' +
+            '<button type="button" data-f="italic">斜体</button>' +
+            '<button type="button" data-f="underline">下划线</button>' +
+            '<button type="button" data-f="strike">删除线</button></div>';
+          html += '<div class="wb-pick-act wb-pick-three">' +
+            '<button type="button" class="wb-pick-no" data-act="no">取消</button>' +
+            '<button type="button" class="wb-pick-clear" data-act="clear">🧹 恢复默认</button>' +
+            '<button type="button" class="wb-pick-ok" data-act="ok">应用</button></div>';
+          card.innerHTML = html;
+          ov.appendChild(card);
+          document.body.appendChild(ov);
+          function paint() {
+            var prev = card.querySelector('#wb-pick-prev');
+            if (prev) {
+              prev.innerHTML = wbApplyFmtDiff(baseHtml, baseFmt, fmt) || esc(text);
+              if (showColor) prev.style.color = color;
+              if (showSize) prev.style.fontSize = size;
+            }
+            var cs = card.querySelectorAll('[data-c]');
+            for (var i = 0; i < cs.length; i++) cs[i].className = (cs[i].getAttribute('data-c') === color ? 'on' : '');
+            var zs = card.querySelectorAll('[data-z]');
+            for (var j = 0; j < zs.length; j++) zs[j].className = (zs[j].getAttribute('data-z') === size ? 'on' : '');
+            var fs = card.querySelectorAll('[data-f]');
+            for (var k = 0; k < fs.length; k++) fs[k].className = (fmt[fs[k].getAttribute('data-f')] ? 'on' : '');
+          }
+          function done(v) {
+            if (ov.parentNode) ov.parentNode.removeChild(ov);
+            document.removeEventListener('keydown', onKey);
+            resolve(v);
+          }
+          function onKey(e) { if (e.key === 'Escape') done(null); }
+          card.addEventListener('click', function (ev) {
+            var t = ev.target;
+            if (!t || !t.getAttribute) return;
+            var c = t.getAttribute('data-c'); if (c) { color = c; paint(); return; }
+            var z = t.getAttribute('data-z'); if (z) { size = z; paint(); return; }
+            var f = t.getAttribute('data-f'); if (f) { fmt[f] = !fmt[f]; paint(); return; }
+            var a = t.getAttribute('data-act');
+            if (a === 'ok') done({ color: color, size: size, html: wbApplyFmtDiff(baseHtml, baseFmt, fmt), fmt: fmt });
+            else if (a === 'clear') done({ clear: true });
+            else if (a === 'no') done(null);
+          });
+          ov.addEventListener('click', function (ev) { if (ev.target === ov) done(null); });
+          document.addEventListener('keydown', onKey);
+          paint();
+        });
+      }
+
+      /* ---------- v35：站内文章链接样式挑选面板（和「强调文字」同款 UI） ----------
+         点正文预览里的链接胶囊按钮弹出：色板选颜色、预设选字号、下划线三态，
+         选完自动写回组件的 链接颜色/字号/下划线 字段，Sveltia 照常保存。 */
+      function pickLinkStyle(current) {
+        current = current || {};
+        var color = current.color || '';
+        var size = current.size || '';
+        var deco = current.deco || '';
+        var LINK_COLORS = [{ label: '主题蓝', value: '' }].concat(COLORS);
+        var LINK_SIZES = [{ label: '默认 16px', value: '' },
+          { label: '小字 14px', value: '14px' }, { label: '大字 20px', value: '20px' },
+          { label: '特大 26px', value: '26px' }, { label: '标题 32px', value: '32px' }];
+        var DECOS = [{ label: '默认', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }];
+        return new Promise(function (resolve) {
+          if (!document.getElementById('wb-pick-style')) {
+            var st = document.createElement('style');
+            st.id = 'wb-pick-style';
+            st.textContent = '.wb-pick-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px}' +
+              '.wb-pick-card{width:100%;max-width:360px;background:#fff;border-radius:16px;padding:22px;box-shadow:0 18px 50px rgba(15,23,42,.28);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:#1f2430}' +
+              '.wb-pick-card h3{margin:0 0 4px;font-size:16px}' +
+              '.wb-pick-card .sub{color:#8b93a1;font-size:12px;margin-bottom:14px}' +
+              '.wb-pick-prev{padding:14px;border:1px dashed #dfe3ee;border-radius:10px;text-align:center;margin-bottom:14px;min-height:46px}' +
+              '.wb-pick-label{font-size:12px;color:#8b93a1;margin:10px 0 6px}' +
+              '.wb-pick-colors{display:flex;gap:8px;flex-wrap:wrap}' +
+              '.wb-pick-colors button{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}' +
+              '.wb-pick-colors button.on{border-color:#1f2430;box-shadow:0 0 0 2px #fff inset}' +
+              '.wb-pick-sizes{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-sizes button,.wb-pick-decos button{border:1px solid #dfe3ee;background:#fbfcff;border-radius:8px;padding:5px 10px;cursor:pointer;font:inherit;color:#475569}' +
+              '.wb-pick-sizes button.on,.wb-pick-decos button.on{border-color:#4a6cf7;background:#eef2ff;color:#3453d4;font-weight:600}' +
+              '.wb-pick-decos{display:flex;gap:6px;flex-wrap:wrap}' +
+              '.wb-pick-act{display:flex;gap:8px;margin-top:18px}' +
+              '.wb-pick-act button{flex:1;border:0;border-radius:10px;padding:10px;cursor:pointer;font:inherit;font-weight:600}' +
+              '.wb-pick-ok{background:#4a6cf7;color:#fff}' +
+              '.wb-pick-no{background:#f1f5f9;color:#64748b}' +
+              '.wb-pick-clear{background:#fff1f2;color:#e11d48;border:1px solid #fecdd3}';
+            document.head.appendChild(st);
+          }
+          var ov = document.createElement('div');
+          ov.className = 'wb-pick-ov';
+          var card = document.createElement('div');
+          card.className = 'wb-pick-card';
+          var html = '<h3>🔗 设置链接样式</h3>' +
+            '<div class="sub">色板选颜色、预设选字号；以后点预览里的链接按钮还能再改</div>' +
+            '<div class="wb-pick-prev" id="wb-lk-prev"></div>' +
+            '<div class="wb-pick-label">颜色</div><div class="wb-pick-colors">';
+          LINK_COLORS.forEach(function (c) {
+            html += '<button type="button" data-c="' + c.value + '" title="' + esc(c.label) + '" style="background:' + (c.value || '#4a6cf7') + '"></button>';
+          });
+          html += '</div><div class="wb-pick-label">字号</div><div class="wb-pick-sizes">';
+          LINK_SIZES.forEach(function (s) {
+            html += '<button type="button" data-z="' + s.value + '">' + esc(s.label) + '</button>';
+          });
+          html += '</div><div class="wb-pick-label">下划线</div><div class="wb-pick-decos">';
+          DECOS.forEach(function (d2) {
+            html += '<button type="button" data-d="' + d2.value + '">' + esc(d2.label) + '</button>';
+          });
+          html += '</div><div class="wb-pick-act">' +
+            '<button type="button" class="wb-pick-no" data-act="no">取消</button>' +
+            '<button type="button" class="wb-pick-clear" data-act="clear">🧹 恢复默认</button>' +
+            '<button type="button" class="wb-pick-ok" data-act="ok">应用</button></div>';
+          card.innerHTML = html;
+          ov.appendChild(card);
+          document.body.appendChild(ov);
+          function paint() {
+            var prev = card.querySelector('#wb-lk-prev');
+            if (prev) {
+              var stl = 'display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:' + (color || '#4a6cf7') + ';color:#fff;text-decoration:' + (deco === 'u' ? 'underline' : deco === 'n' ? 'none' : 'none') + ';font-size:' + (size || '16px');
+              prev.innerHTML = '<span style="' + stl + '">示例文章链接</span>';
+            }
+            var cs = card.querySelectorAll('[data-c]');
+            for (var i = 0; i < cs.length; i++) cs[i].className = (cs[i].getAttribute('data-c') === color ? 'on' : '');
+            var zs = card.querySelectorAll('[data-z]');
+            for (var j = 0; j < zs.length; j++) zs[j].className = (zs[j].getAttribute('data-z') === size ? 'on' : '');
+            var ds = card.querySelectorAll('[data-d]');
+            for (var k = 0; k < ds.length; k++) ds[k].className = (ds[k].getAttribute('data-d') === deco ? 'on' : '');
+          }
+          function done(v) {
+            if (ov.parentNode) ov.parentNode.removeChild(ov);
+            document.removeEventListener('keydown', onKey);
+            resolve(v);
+          }
+          function onKey(e) { if (e.key === 'Escape') done(null); }
+          card.addEventListener('click', function (ev) {
+            var t = ev.target;
+            if (!t || !t.getAttribute) return;
+            var c = t.getAttribute('data-c'); if (c !== null && c !== undefined) { color = c; paint(); return; }
+            var z = t.getAttribute('data-z'); if (z !== null && z !== undefined) { size = z; paint(); return; }
+            var d3 = t.getAttribute('data-d'); if (d3 !== null && d3 !== undefined) { deco = d3; paint(); return; }
+            var a = t.getAttribute('data-act');
+            if (a === 'ok') done({ color: color, size: size, deco: deco });
+            else if (a === 'clear') done({ clear: true });
+            else if (a === 'no') done(null);
+          });
+          ov.addEventListener('click', function (ev) { if (ev.target === ov) done(null); });
+          document.addEventListener('keydown', onKey);
+          paint();
+        });
+      }
+      // v36：点链接按钮 → 弹挑选面板 → 写回组件字段。
+      // v35 教训：只在主文档挂监听 + 靠 preventDefault 拦跳转都不可靠——
+      // 右侧预览是 iframe（点击到不了主文档），Lexical/shadow DOM 会重定向 target。
+      // 现在三层兜底：1) CSS pointer-events:none 让编辑器里的链接物理上收不到点击
+      //（点击落到外层容器，监听照样触发，且绝不可能跳转）；
+      // 2) composedPath 穿透 shadow DOM；3) 给预览 iframe 也注入 CSS + 监听。
+      (function () {
+        function setFieldVal(f, val) {
+          if (!f) return;
+          var proto = f.tagName === 'SELECT' ? window.HTMLSelectElement.prototype
+            : f.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype
+              : window.HTMLInputElement.prototype;
+          var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+          setter.call(f, val);
+          f.dispatchEvent(new Event('input', { bubbles: true }));
+          f.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        function cardField(card, keyText) {
+          var secs = card.querySelectorAll('section.field');
+          for (var i = 0; i < secs.length; i++) {
+            var lb = secs[i].querySelector('h4[id$="-label"],label');
+            var t = lb ? (lb.textContent || '') : '';
+            if (t.indexOf(keyText) === 0) {
+              return secs[i].querySelector('input[type="text"],textarea,select');
+            }
+          }
+          return null;
+        }
+        function findLink(ev) {
+          // composedPath 能拿到 shadow DOM 里的真实节点；退化用 target.closest
+          // v38：跳转目录和站内链接两种胶囊都支持
+          var path = ev.composedPath ? ev.composedPath() : [];
+          for (var i = 0; i < path.length; i++) {
+            var t = path[i];
+            if (t && t.closest) {
+              var l = t.closest('[data-wb-postlink],[data-wb-jump]');
+              if (l) return l;
+            }
+          }
+          return null;
+        }
+        function makeHandler(doc) {
+          return function (ev) {
+            var link = findLink(ev);
+            if (!link) return;
+            // 按点的是哪种胶囊，找对应组件的字段卡片
+            var cname = link.hasAttribute('data-wb-jump') ? 'x-wb-jump-html' : 'x-wb-postlink-html';
+            var card = link.closest('[data-component-name="' + cname + '"]');
+            if (!card && doc !== document) {
+              // 预览 iframe 里没有字段卡片：取主文档里对应组件的卡片（多个时取第一个）
+              var cards = document.querySelectorAll('[data-component-name="' + cname + '"]');
+              card = cards.length ? cards[0] : null;
+            }
+            if (!card) return;
+            ev.preventDefault(); ev.stopPropagation();
+            openPicker(card);
+          };
+        }
+        // 弹面板并把结果写回卡片字段（预览点击和卡片按钮共用；跳转/链接两种卡片字段名一致）
+        function openPicker(card) {
+          var cur = {
+            color: (cardField(card, '链接底色') || {}).value || '',
+            size: (cardField(card, '字号') || {}).value || '',
+            deco: (cardField(card, '下划线') || {}).value || ''
+          };
+          pickLinkStyle(cur).then(function (r) {
+            if (!r) return;
+            var v = r.clear ? { color: '', size: '', deco: '' } : r;
+            setFieldVal(cardField(card, '链接底色'), v.color);
+            setFieldVal(cardField(card, '字号'), v.size);
+            setFieldVal(cardField(card, '下划线'), v.deco);
+          });
+        }
+        // v36：左侧字段卡片没有胶囊可点——给每张链接组件卡片注入「🎨 挑选链接样式」按钮
+        function injectCardButton(card) {
+          if (card.querySelector('.wb-lk-style-btn')) return;
+          var list = card.querySelector('.item-list, [class*="item-list"]') || card;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wb-lk-style-btn';
+          btn.textContent = '🎨 挑选链接样式（颜色 / 字号 / 下划线）';
+          btn.style.cssText = 'display:block;width:calc(100% - 20px);margin:8px 10px 2px;padding:8px 10px;border:1px solid #c7d2fe;background:#eef2ff;color:#3453d4;border-radius:8px;cursor:pointer;font:600 13px/1.4 inherit,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;text-align:center';
+          btn.addEventListener('click', function (ev) {
+            ev.preventDefault(); ev.stopPropagation();
+            openPicker(card);
+          });
+          list.insertBefore(btn, list.firstChild);
+        }
+        function injectAll() {
+          // v38：跳转目录和站内链接两种卡片都注入按钮
+          var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"],[data-component-name="x-wb-jump-html"]');
+          for (var i = 0; i < cards.length; i++) injectCardButton(cards[i]);
+        }
+        if (window.MutationObserver) {
+          new MutationObserver(injectAll).observe(document.body, { childList: true, subtree: true });
+        }
+        setInterval(injectAll, 1500);
+        document.addEventListener('click', makeHandler(document), true);
+        // 兜底 1：编辑器里的链接物理上不接收点击（绝无跳转可能），点击落到外层 div 仍触发面板
+        var css = document.createElement('style');
+        css.id = 'wb-postlink-noclick';
+        css.textContent = '[data-lexical-editor] [data-wb-postlink] a,[data-lexical-editor] [data-wb-jump] a{pointer-events:none!important}';
+        document.head.appendChild(css);
+        // 兜底 2：预览 iframe 注入同样的 CSS + 点击监听
+        function hookFrame(f) {
+          var d = null;
+          try { d = f.contentDocument; } catch (e) { return; }
+          if (!d || !d.head || d.getElementById('wb-postlink-noclick')) return;
+          try {
+            var st = d.createElement('style');
+            st.id = 'wb-postlink-noclick';
+            st.textContent = '[data-wb-postlink] a,[data-wb-jump] a{pointer-events:none!important}';
+            d.head.appendChild(st);
+            d.addEventListener('click', makeHandler(d), true);
+          } catch (e) {}
+        }
+        function hookAll() {
+          var fs = document.querySelectorAll('iframe');
+          for (var i = 0; i < fs.length; i++) hookFrame(fs[i]);
+        }
+        hookAll();
+        setInterval(hookAll, 2000);
+      })();
+
+      /* ---------- 组合格式：颜色/字号组件要保留选区里已有的加粗、斜体 ----------
+         问题：颜色、字号是「原子组件」，插入时整段替换选区，
+         选区里原有的斜体/加粗就被冲掉了，于是
+         「整体斜体 + 某个字加粗 + 某个字变大 + 某个字变色」没法共存。
+         做法：插入前把选区的真实 HTML（含 <em>/<strong> 等）抓下来存进组件的
+         html 属性，导出时再放回外层 span 里，颜色字号和斜体加粗就能一起生效。
+
+         注意：组件插入的那一刻，选区原文已经被替换掉了，
+         所以必须在「选中文字的时候」就把选区内容克隆一份快照存起来。 */
+      var WB_FMT_TAGS = { bold: 'strong', italic: 'em', underline: 'u', strike: 's' };
+      var WB_FMT_ORDER = ['strike', 'underline', 'italic', 'bold']; // 包裹顺序：加粗在最外层
+
+      // 行内样式：粗/斜/下划线/删除线改用标签表示，其余（颜色、字号）保留
+      function wbKeepStyle(st) {
+        if (!st) return '';
+        return String(st).split(';').map(function (p) {
+          var i = p.indexOf(':');
+          if (i < 0) return '';
+          var k = p.slice(0, i).trim().toLowerCase();
+          var v = p.slice(i + 1).trim();
+          if (!v) return '';
+          if (k === 'font-weight' || k === 'font-style' || k === 'text-decoration' ||
+            k === 'text-decoration-line' || k === 'white-space') return '';
+          return k + ':' + v;
+        }).filter(Boolean).join(';');
+      }
+      // 拼一个 span 片段
+      function wbSpanHtml(html, style, cls) {
+        var s = '<span';
+        if (cls) s += ' class="' + esc(cls) + '"';
+        if (style) s += ' style="' + esc(style) + '"';
+        return s + '>' + html + '</span>';
+      }
+      // 编辑器 DOM → 干净的富文本 HTML（<strong>/<em>/<u>/<s> + 带样式的 span）
+      function wbToHtml(node, out) {
+        if (!node) return;
+        if (node.nodeType === 3) { out.push(esc(node.nodeValue)); return; }
+        if (node.nodeType !== 1) return;
+        var tag = String(node.tagName || '').toLowerCase();
+        if (tag === 'br') { out.push('<br>'); return; }
+        // 内联组件（颜色/字号/强调）：取它自己的内容与样式，摊平成普通标签
+        if (node.hasAttribute && node.hasAttribute('data-component-name')) {
+          var pv = node.querySelector('.preview');
+          var own = (pv && pv.firstElementChild) ? pv.firstElementChild : (pv || node);
+          var cst = own.getAttribute('style') || node.getAttribute('style') || '';
+          var ccl = own.getAttribute('class') || '';
+          var ci = [];
+          for (var a = 0; a < own.childNodes.length; a++) wbToHtml(own.childNodes[a], ci);
+          out.push(wbSpanHtml(ci.join(''), wbKeepStyle(cst), ccl));
+          return;
+        }
+        var cls = String(node.getAttribute('class') || '');
+        var bold = tag === 'strong' || tag === 'b';
+        var italic = tag === 'em' || tag === 'i' || /(^|\s)italic(\s|$)/.test(cls);
+        var under = tag === 'u' || /(^|\s)underline(\s|$)/.test(cls);
+        var strike = tag === 's' || tag === 'del' || /(^|\s)strikethrough(\s|$)/.test(cls);
+        var inner = [];
+        for (var b = 0; b < node.childNodes.length; b++) wbToHtml(node.childNodes[b], inner);
+        var h = inner.join('');
+        if (strike) h = '<s>' + h + '</s>';
+        if (under) h = '<u>' + h + '</u>';
+        if (italic) h = '<em>' + h + '</em>';
+        if (bold) h = '<strong>' + h + '</strong>';
+        var st = node.getAttribute('style') || '';
+        var keep = wbKeepStyle(st);
+        var fs = (st.match(/font-size\s*:\s*(\d+(?:\.\d+)?)px/i) || [])[1];
+        var extra = '';
+        if (fs) {
+          keep = keep ? keep + ';font-size:' + fs + 'px' : 'font-size:' + fs + 'px';
+          extra = 'wb-fs-' + String(fs).replace('.', '_');
+        }
+        if (keep) h = wbSpanHtml(h, keep, extra);
+        out.push(h);
+      }
+      // 当前选区在编辑器里的真实范围（优先用记下来的 Range，失效时按文字重找）
+      function wbCurrentRange() {
+        var ed = wbActiveEditor();
+        if (!ed) return null;
+        if (wbSel.range && ed.contains(wbSel.range.commonAncestorContainer)) return wbSel.range;
+        if (wbSel.text) {
+          var r = wbFindTextRange(ed, wbSel.text);
+          if (r) return r;
+        }
+        return null;
+      }
+      // 取某个节点往上、直到编辑器根为止的格式链（外 → 内）。
+      // Range.cloneContents() 只克隆选中的内容，不会带上祖先的 <strong>/<em>，
+      // 所以选中「加粗的字」时必须靠这条链把格式补回来。
+      function wbFmtChain(node) {
+        var chain = [];
+        var el = node && node.parentElement;
+        while (el && !(el.hasAttribute && el.hasAttribute('data-lexical-editor'))) {
+          var t = String(el.tagName || '').toLowerCase();
+          var cls = String(el.getAttribute('class') || '');
+          var st = el.getAttribute('style') || '';
+          var bold = t === 'strong' || t === 'b';
+          var italic = t === 'em' || t === 'i' || /(^|\s)italic(\s|$)/.test(cls);
+          var under = t === 'u' || /(^|\s)underline(\s|$)/.test(cls);
+          var strike = t === 's' || t === 'del' || /(^|\s)strikethrough(\s|$)/.test(cls);
+          var fs = (st.match(/font-size\s*:\s*(\d+(?:\.\d+)?)px/i) || [])[1];
+          var color = (st.match(/color\s*:\s*([^;]+)/i) || [])[1];
+          if (bold || italic || under || strike || fs || color) {
+            chain.push({ bold: bold, italic: italic, underline: under, strike: strike, fs: fs, color: color });
+          }
+          el = el.parentElement;
+        }
+        chain.reverse(); // 外 → 内
+        return chain;
+      }
+      // 把格式链套到 html 外层（链里越靠外的套得越靠外）
+      function wbWrapChain(html, chain) {
+        var h = String(html || '');
+        for (var i = (chain || []).length - 1; i >= 0; i--) {
+          var c = chain[i];
+          if (c.strike) h = '<s>' + h + '</s>';
+          if (c.underline) h = '<u>' + h + '</u>';
+          if (c.italic) h = '<em>' + h + '</em>';
+          if (c.bold) h = '<strong>' + h + '</strong>';
+          var style = '';
+          if (c.color) style += 'color:' + c.color + ';';
+          if (c.fs) style += 'font-size:' + c.fs + 'px;';
+          if (style) {
+            var cls = c.fs ? 'wb-fs-' + String(c.fs).replace('.', '_') : '';
+            h = wbSpanHtml(h, style, cls);
+          }
+        }
+        return h;
+      }
+      // 把选区内容转成富文本 HTML。
+      // 组件插入时原文已被替换，所以优先用「选中时」存下的快照。
+      function wbCaptureRichHtml(expectedText) {
+        var want = expectedText == null ? '' : String(expectedText);
+        var frag = null, chain = null;
+        if (wbSel.snapFrag && want && wbSel.snapText === want) {
+          frag = wbSel.snapFrag;
+          chain = wbSel.snapChain;
+        } else {
+          var r = wbCurrentRange();
+          if (!r) return '';
+          frag = r.cloneContents();
+          chain = wbFmtChain(r.startContainer);
+        }
+        var out = [];
+        for (var i = 0; i < frag.childNodes.length; i++) wbToHtml(frag.childNodes[i], out);
+        return wbWrapChain(out.join(''), chain);
+      }
+      // 剥掉所有某个标签
+      function wbStripAll(html, tag) {
+        return String(html || '').replace(new RegExp('</?' + tag + '(?:\\s[^>]*)?>', 'gi'), '');
+      }
+      // 读出 html 里带了哪些格式
+      function wbDetectFmt(html) {
+        var h = String(html || '');
+        return {
+          bold: /<strong(\s[^>]*)?>/i.test(h),
+          italic: /<em(\s[^>]*)?>/i.test(h),
+          underline: /<u(\s[^>]*)?>/i.test(h),
+          strike: /<s(\s[^>]*)?>/i.test(h)
+        };
+      }
+      // 只把「用户改动过」的格式开关套到整段上。
+      // 没动过的保持原样，避免把「只有某个字加粗」压成「整段加粗」。
+      function wbApplyFmtDiff(html, baseFmt, fmt) {
+        var h = String(html || '');
+        WB_FMT_ORDER.forEach(function (k) {
+          if (fmt[k] === baseFmt[k]) return;
+          h = wbStripAll(h, WB_FMT_TAGS[k]);
+          if (fmt[k]) h = '<' + WB_FMT_TAGS[k] + '>' + h + '</' + WB_FMT_TAGS[k] + '>';
+        });
+        return h;
+      }
+      // 能匹配嵌套 span 的正则（最多 3 层），供组件的 pattern 使用
+      function wbSpanRe(attrPat) {
+        // T：任意文本与非 span 标签（<em>/<strong>/<br> 等），但不吃掉 span
+        var T = '(?:[^<]|<(?!/?span[\\s>])[^>]*>)*';
+        var L1 = '<span[^>]*>' + T + '<\\/span>';
+        var L2 = '<span[^>]*>(?:' + T + '|' + L1 + ')*<\\/span>';
+        return new RegExp('<span(?=[^>]*' + attrPat + ')[^>]*>(?:' + T + '|' + L2 + ')*<\\/span>');
+      }
+
+      /* ---------- 清除格式：记住真实选区，点菜单/「恢复默认」时原地换成纯文本 ----------
+         旧实现有两个坑：
+         1) 用 .lexical-root 找编辑器，0.270 实际是 [data-lexical-editor]，找不到就乱发事件；
+         2) 用 Sveltia 传进来的 selectedText，选中原子组件时它是空字符串，组件会被直接删掉。
+         现在统一用「记录下来的 DOM 选区 + 纯文本 paste」：Lexical 对 RangeSelection 和
+         NodeSelection（内联组件）都会用纯文本替换，内容留在原来的位置。 */
+      var wbSel = { range: null, text: '', editor: null, component: null, snapText: '', snapFrag: null, snapChain: null };
+      function wbComponentFromRange(ed, r, s) {
+        var start = r.startContainer;
+        var host = start && (start.nodeType === 1 ? start : start.parentElement);
+        var direct = host && host.closest ? host.closest('[data-component-name]') : null;
+        if (direct && ed.contains(direct)) return direct;
+        // 选中整个原子组件时，range 的起点是它的父节点，toString() 还是空字符串
+        if ((!s || !s.toString()) && r.intersectsNode) {
+          var hits = [];
+          var list = ed.querySelectorAll('[data-component-name]');
+          for (var i = 0; i < list.length; i++) {
+            if (r.intersectsNode(list[i])) hits.push(list[i]);
+          }
+          if (hits.length === 1) return hits[0];
+        }
+        return null;
+      }
+      // 在正文里按下鼠标＝用户重新定位了选区，清掉上一次的记录
+      document.addEventListener('mousedown', function (ev) {
+        var t = ev.target;
+        var ed = (t && t.closest) ? t.closest('[data-lexical-editor]') : null;
+        if (ed) { wbSel.range = null; wbSel.text = ''; wbSel.editor = ed; wbSel.component = null; wbSel.snapText = ''; wbSel.snapFrag = null; wbSel.snapChain = null; }
+      }, true);
+      document.addEventListener('selectionchange', function () {
+        var s = window.getSelection();
+        if (!s || !s.rangeCount) return;
+        var r = s.getRangeAt(0);
+        var node = r.startContainer;
+        var host = node && (node.nodeType === 1 ? node : node.parentElement);
+        var ed = host && host.closest ? host.closest('[data-lexical-editor]') : null;
+        if (!ed) return;
+        var comp = wbComponentFromRange(ed, r, s);
+        var txt = s.toString();
+        // 点工具栏会让浏览器把选区收成空，这时保留上一次真正选中的文字
+        if (!txt && !comp) return;
+        wbSel.range = r.cloneRange();
+        wbSel.text = txt;
+        wbSel.editor = ed;
+        wbSel.component = comp;
+        // 快照一份选区内容：组件插入后原文就被替换掉了，
+        // 靠这份快照才能保住选区里原有的加粗、斜体。
+        // 只在真的选中了文字时才更新 —— 组件刚插入时浏览器也会派发
+        // selectionchange，那时文字是空的，覆盖快照就把原文弄丢了。
+        if (txt) {
+          wbSel.snapText = txt;
+          try { wbSel.snapFrag = r.cloneContents(); } catch (e) { wbSel.snapFrag = null; }
+          wbSel.snapChain = wbFmtChain(r.startContainer);
+        }
+      });
+
+      function wbActiveEditor() {
+        var a = document.activeElement;
+        if (a && a.matches && a.matches('[data-lexical-editor]')) return a;
+        return (wbSel.editor && document.contains(wbSel.editor)) ? wbSel.editor
+          : document.querySelector('[data-lexical-editor]');
+      }
+
+      /* 在编辑器里按文字重新找范围：点工具栏后 Lexical 会重建文本节点，旧 Range 会失效 */
+      function wbFindTextRange(ed, text) {
+        if (!text) return null;
+        var walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+        var n, r = document.createRange();
+        while ((n = walker.nextNode())) {
+          var v = n.nodeValue || '';
+          var i = v.indexOf(text);
+          if (i >= 0) {
+            try { r.setStart(n, i); r.setEnd(n, i + text.length); return r; } catch (e) {}
+          }
+        }
+        return null;
+      }
+
+      /* 把指定范围换成纯文本；component 非空时选中整个组件节点（Lexical 的 NodeSelection） */
+      function wbReplaceWithPlainText(ed, text, saved, component) {
+        if (!ed) return false;
+        // 先聚焦，再按聚焦后的 DOM 重建选区（聚焦会让旧 Range 失效）
+        try { ed.focus({ preventScroll: true }); } catch (e) { try { ed.focus(); } catch (e2) {} }
+        var r;
+        if (component && ed.contains(component)) {
+          r = document.createRange();
+          r.selectNode(component);
+        } else {
+          r = wbFindTextRange(ed, text);
+          if (!r && saved && saved.range && ed.contains(saved.range.commonAncestorContainer)) {
+            r = saved.range.cloneRange();
+          }
+        }
+        if (!r) return false;
+        var s = window.getSelection();
+        try { s.removeAllRanges(); s.addRange(r); } catch (e3) { return false; }
+        // 让 Lexical 同步到新的 DOM 选区，否则它会用上一次的旧插入点
+        try { document.dispatchEvent(new Event('selectionchange')); } catch (e3b) {}
+        var plain = String(text == null ? '' : text);
+        var ev;
+        if (!component) {
+          // 普通文字选区：Lexical 的 beforeinput insertText 会就地换成无格式文本
+          try {
+            ev = new InputEvent('beforeinput', {
+              inputType: 'insertText', data: plain, bubbles: true, cancelable: true, composed: true
+            });
+          } catch (e4) {
+            ev = document.createEvent('Event');
+            ev.initEvent('beforeinput', true, true);
+            try { Object.defineProperty(ev, 'inputType', { value: 'insertText' }); } catch (e5) {}
+            try { Object.defineProperty(ev, 'data', { value: plain }); } catch (e6) {}
+          }
+          ed.dispatchEvent(ev);
+          return true;
+        }
+        // 原子组件（NodeSelection）：beforeinput 会被忽略，只能走纯文本 paste
+        var dt;
+        try {
+          dt = new DataTransfer();
+          dt.setData('text/plain', plain);
+        } catch (e7) { return false; }
+        try {
+          ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+        } catch (e8) {
+          ev = document.createEvent('Event');
+          ev.initEvent('paste', true, true);
+          try { Object.defineProperty(ev, 'clipboardData', { value: dt }); } catch (e9) {}
+        }
+        ed.dispatchEvent(ev);
+        return true;
+      }
+
+      function clearFormatSelected() {
+        if (!wbSel.editor || !document.contains(wbSel.editor)) return false;
+        var comp = wbSel.component && wbSel.component.isConnected ? wbSel.component : null;
+        if (!comp && wbSel.range) comp = wbComponentFromRange(wbSel.editor, wbSel.range, null);
+        var text = comp
+          ? (comp.innerText || comp.textContent || '').replace(/\n+$/, '')
+          : wbSel.text;
+        if (!text && !comp) return false;
+        return wbReplaceWithPlainText(wbSel.editor, text, wbSel, comp);
+      }
+
+      /* 弹窗「恢复默认」：只处理刚才点开的那一个组件，不再全局找编辑器 */
+      var wbEditingComponent = null;
+      function rememberClickedComponent(ev) {
+        var t = ev && ev.target;
+        var c = (t && t.closest) ? t.closest('[data-component-name]') : null;
+        if (c) wbEditingComponent = c;
+      }
+      document.addEventListener('pointerdown', rememberClickedComponent, true);
+      document.addEventListener('mousedown', rememberClickedComponent, true);
+      function markEditingComponent() {
+        var a = document.activeElement;
+        var c = (a && a.closest) ? a.closest('[data-component-name]') : null;
+        if (c) wbEditingComponent = c;
+      }
+      function clearFormatEditingComponent() {
+        var comp = wbEditingComponent && wbEditingComponent.isConnected ? wbEditingComponent : null;
+        if (!comp) {
+          var a = document.activeElement;
+          comp = (a && a.closest) ? a.closest('[data-component-name]') : null;
+        }
+        if (!comp) return false;
+        var ed = comp.closest('[data-lexical-editor]') || wbActiveEditor();
+        var text = (comp.innerText || comp.textContent || '').replace(/\n+$/, '');
+        return wbReplaceWithPlainText(ed, text, null, comp);
+      }
+      window.__wbFireClearFormat = clearFormatEditingComponent;
+
+      /* 插入菜单里的「清除格式」：拦在 Sveltia 建组件之前，避免空 selectedText 删内容 */
+      document.addEventListener('click', function (ev) {
+        var t = ev.target;
+        if (!t || !t.closest) return;
+        var btn = t.closest('[role="menuitem"]');
+        if (!btn) return;
+        var label = btn.textContent || '';
+        if (label.indexOf('清除格式') < 0) return;
+        // 普通文字选区交给 Sveltia 自己的 onInsert（它保存了点工具栏前的 Lexical 选区）；
+        // 只有点到原子组件时它拿不到文字，才需要我们拦下来原地替换。
+        if (!wbSel.component) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        clearFormatSelected();
+        try {
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        } catch (e) {}
+      }, true);
+
+      /* ===== v26：给全部块组件统一加「块宽度 / 排版对齐」=====
+         设计原则：
+         ① 默认（宽度留空 + 居中）时完全不注入任何属性/style，输出与旧版一字不差；
+         ② 字段 label 刻意避开「显示宽度 / 位置 / 环绕」——那几个词是 v18~v25 图片预览脚本
+            识别图片卡片用的，一旦重名，块组件会被误当成图片处理；
+         ③ 只在注册层包装，不动各组件原有的 build 函数体。 */
+      var WB_LAYOUT_OPTS = [
+        { label: '居中 —— 独占一行', value: 'c' },
+        { label: '靠左 —— 内容靠左，文字在右', value: 'l' },
+        { label: '靠右 —— 内容靠右，文字在左', value: 'r' }
+      ];
+      function readBlockW(n) {
+        if (!n || !n.getAttribute) return '';
+        var w = n.getAttribute('data-wb-bw') || '';
+        if (!w) { var m = styleVal(n, 'width'); if (m && /^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(m.trim())) w = m.trim(); }
+        return w === '100%' ? '' : w;
+      }
+      function readBlockF(n) {
+        if (!n || !n.getAttribute) return 'c';
+        var f = n.getAttribute('data-wb-bf') || '';
+        if (!f) { var fl = styleVal(n, 'float'); f = fl === 'left' ? 'l' : fl === 'right' ? 'r' : 'c'; }
+        return ['c', 'l', 'r'].indexOf(f) >= 0 ? f : 'c';
+      }
+      function applyBlockLayout(node, d) {
+        if (!node || !node.setAttribute) return node;
+        d = d || {};
+        var w = String(d.bw || '').trim();
+        var f = d.bf || 'c';
+        if (w && !/^\d{1,4}(?:\.\d+)?(?:%|px)$/.test(w)) w = '';
+        if (['c', 'l', 'r'].indexOf(f) < 0) f = 'c';
+        // 默认状态：不写任何东西，保持原始输出
+        if (!w && f === 'c') return node;
+        node.setAttribute('data-wb-bw', w);
+        node.setAttribute('data-wb-bf', f);
+        var st = node.getAttribute('style') || '';
+        function setProp(prop, val) {
+          var re = new RegExp('(?:^|;)\\s*' + prop + '\\s*:[^;]*', 'i');
+          st = re.test(st) ? st.replace(re, prop + ':' + val) : (st ? st + ';' + prop + ':' + val : prop + ':' + val);
+        }
+        if (w) { setProp('width', w); setProp('max-width', '100%'); setProp('height', 'auto'); }
+        if (f === 'l') { setProp('float', 'left'); setProp('clear', 'none'); setProp('margin', '6px 18px 14px 0'); }
+        else if (f === 'r') { setProp('float', 'right'); setProp('clear', 'none'); setProp('margin', '6px 0 14px 18px'); }
+        else { setProp('display', 'block'); setProp('margin', '10px auto'); setProp('float', 'none'); }
+        node.setAttribute('style', st.replace(/^;+|;+$/g, ''));
+        return node;
+      }
+      function withBlockLayout(def) {
+        if (!def || !def.htmlSelector || def.id === 'wb-image-html') return def;
+        // 追加两个字段；name 用 bw/bf，避开图片组件的 width/float
+        def.fields = (def.fields || []).concat([
+          { name: 'bw', label: '块宽度（留空＝100%；可填 50%、400px）', widget: 'string', required: false },
+          { name: 'bf', label: '排版对齐（默认居中独占）', widget: 'select', default: 'c', options: WB_LAYOUT_OPTS }
+        ]);
+        // toBlock / toPreview 返回 HTML 字符串 → 解析后套用布局再转回
+        ['toBlock', 'toPreview'].forEach(function (k) {
+          var fn = def[k];
+          if (typeof fn !== 'function') return;
+          def[k] = function (d) {
+            d = d || {};
+            var html = fn(d);
+            if (typeof html !== 'string') return html;
+            var tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            var n = tmp.firstElementChild;
+            if (!n) return html;
+            applyBlockLayout(n, d);
+            return n.outerHTML;
+          };
+        });
+        // toBlockHTML 返回 DOM 节点
+        var tbh = def.toBlockHTML;
+        if (typeof tbh === 'function') {
+          def.toBlockHTML = function (d) { d = d || {}; return applyBlockLayout(tbh(d), d); };
+        }
+        // 回读字段：从 data 属性读 bw/bf
+        var fbh = def.fromBlockHTML;
+        if (typeof fbh === 'function') {
+          def.fromBlockHTML = function (n) {
+            var o = fbh(n) || {};
+            o.bw = readBlockW(n);
+            o.bf = readBlockF(n);
+            return o;
+          };
+        }
+        var fb = def.fromBlock;
+        if (typeof fb === 'function') {
+          def.fromBlock = function (m) {
+            var o = fb(m) || {};
+            var str = m && (m[0] || String(m));
+            var tmp = document.createElement('div');
+            tmp.innerHTML = str || '';
+            var n = tmp.firstElementChild;
+            if (n) { o.bw = readBlockW(n); o.bf = readBlockF(n); }
+            return o;
+          };
+        }
+        return def;
+      }
+
+      /* v27：诊断报告证实 —— Sveltia 编辑态会清洗块组件 inline style 里的
+         float/margin/clear，但保留 data-wb-bf 属性与 width（对照实验手动写 float 立即生效，
+         排除 CSS 覆盖）。故环绕样式改由 CSS 属性选择器提供：每个块按自身 data-wb-bf
+         命中 l / r 规则，天然按块隔离，不会串改其它组件。
+         前台发布走 toBlock 字符串（inline style 完整、float 未被清洗），不受影响。 */
+      (function injectBlockFloatCSS() {
+        try {
+          var s = document.createElement('style');
+          s.id = 'wb-block-float-css-v27';
+          s.textContent =
+            '[data-wb-bf="l"]{float:left!important;clear:none!important;margin:6px 18px 14px 0!important}' +
+            '[data-wb-bf="r"]{float:right!important;clear:none!important;margin:6px 0 14px 18px!important}';
+          (document.head || document.documentElement).appendChild(s);
+        } catch (e) {}
+      })();
+
+      function safeReg(def) {
+        try {
+          def = withBlockLayout(def);
+          window.CMS.registerEditorComponent(def);
+          LOADED.push(def.id);
+          return true;
+        } catch (e) {
+          window.__wbHtmlErrors = (window.__wbHtmlErrors || []).concat(def.id + ': ' + (e && e.message || e));
+          console.error('[组件注册失败] ' + def.id, e);
+          return false;
+        }
+      }
+
+      function registerAll() {
+        if (typeof window.CMS === 'undefined' || typeof window.CMS.registerEditorComponent !== 'function') return false;
+        try {
+
+          /* ---- 1. 综合排版（对齐+颜色+字号+加粗）：字号 class+inline 双写 ---- */
+          safeReg({
+            id: 'wb-combo-html',
+            label: '🎨 综合排版（居中+颜色+字号+加粗）',
+            icon: 'format_paint',
+            pattern: /<div[^>]*data-wb-combo[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'text', label: '文字内容（可含 <span> 局部混色）', widget: 'string' },
+              { name: 'align', label: '对齐', widget: 'select', default: 'center', options: ALIGNS },
+              { name: 'color', label: '颜色', widget: 'select', default: '#e60000', options: COLORS },
+              { name: 'size', label: '字号', widget: 'select', default: '20px', options: SIZES },
+              { name: 'bold', label: '加粗', widget: 'boolean', default: false }
+            ],
+            toBlock: function (d) { return buildCombo(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildCombo(d).outerHTML; },
+            htmlSelector: 'div[data-wb-combo]',
+            fromBlockHTML: function (node) {
+              return {
+                align: styleVal(node, 'text-align') || 'center',
+                color: styleVal(node, 'color') || '#e60000',
+                size: styleVal(node, 'font-size') || sizeFromClass(node) || '20px',
+                bold: /font-weight\s*:\s*(bold|[6-9]00)/i.test(node.getAttribute('style') || ''),
+                text: node.innerHTML || ''
+              };
+            },
+            toBlockHTML: function (d) { return buildCombo(d); }
+          });
+
+          /* ---- 2. 段落对齐 ---- */
+          safeReg({
+            id: 'wb-align-html', label: '段落对齐（居中/左/右）', icon: 'format_align_center',
+            pattern: /<div[^>]*data-wb-align[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'text', label: '文字内容', widget: 'string' },
+              { name: 'align', label: '对齐', widget: 'select', default: 'center', options: ALIGNS }
+            ],
+            toBlock: function (d) { return buildAlign(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildAlign(d).outerHTML; },
+            htmlSelector: 'div[data-wb-align]',
+            fromBlockHTML: function (n) {
+              return { align: styleVal(n, 'text-align') || 'center', text: n.innerHTML || '' };
+            },
+            toBlockHTML: function (d) { return buildAlign(d); }
+          });
+
+          /* ---- 3. 彩色文字 ---- */
+          safeReg({
+            id: 'wb-color-html', label: '彩色文字', icon: 'format_color_text',
+            pattern: /<span[^>]*data-wb-color[^>]*>[\s\S]*?<\/span>/,
+            fields: [
+              { name: 'text', label: '文字内容', widget: 'string' },
+              { name: 'color', label: '颜色', widget: 'select', default: '#e60000', options: COLORS }
+            ],
+            toBlock: function (d) { return buildColor(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildColor(d).outerHTML; },
+            htmlSelector: 'span[data-wb-color]',
+            fromBlockHTML: function (n) {
+              return { color: styleVal(n, 'color') || '#e60000', text: n.innerHTML || '' };
+            },
+            toBlockHTML: function (d) { return buildColor(d); }
+          });
+
+          /* ---- 4. 字号（class 兜底，修好"调了没反应"）---- */
+          safeReg({
+            id: 'wb-size-html', label: '字号（大/小）', icon: 'format_size',
+            pattern: /<span[^>]*data-wb-size[^>]*>[\s\S]*?<\/span>/,
+            fields: [
+              { name: 'text', label: '文字内容', widget: 'string' },
+              { name: 'size', label: '字号', widget: 'select', default: '20px', options: SIZES }
+            ],
+            toBlock: function (d) { return buildSize(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildSize(d).outerHTML; },
+            htmlSelector: 'span[data-wb-size]',
+            fromBlockHTML: function (n) {
+              return { size: styleVal(n, 'font-size') || sizeFromClass(n) || '20px', text: n.innerHTML || '' };
+            },
+            toBlockHTML: function (d) { return buildSize(d); }
+          });
+
+          /* ---- 5. 提示卡片（提示/注意/重点/警告/折叠/金句）---- */
+          safeReg({
+            id: 'wb-callout-html', label: '💡 提示卡片（提示/注意/重点/警告/折叠/金句）', icon: 'lightbulb',
+            pattern: /<blockquote[^>]*data-wb-callout[^>]*>[\s\S]*?<\/blockquote>/,
+            fields: [
+              { name: 'type', label: '卡片类型', widget: 'select', default: '提示', options: [
+                { label: '💡 提示', value: '提示' }, { label: '⚠️ 注意', value: '注意' },
+                { label: '📌 重点', value: '重点' }, { label: '🚫 警告', value: '警告' },
+                { label: '💬 金句', value: '金句' }
+              ] },
+              { name: 'content', label: '内容', widget: 'string' }
+            ],
+            toBlock: function (d) { return buildCallout(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildCallout(d).outerHTML; },
+            htmlSelector: 'blockquote[data-wb-callout]',
+            fromBlockHTML: function (n) {
+              // 只取正文，别把开头的「💡 提示：」标记也当成正文存回去
+              return { type: n.getAttribute('data-wb-callout') || '提示', content: wbStripCalloutMark(n.innerHTML) };
+            },
+            toBlockHTML: function (d) { return buildCallout(d); }
+          });
+
+          /* ---- 6. 按钮链接 ---- */
+          safeReg({
+            id: 'wb-button-html', label: '🔘 按钮链接（圆角大按钮）', icon: 'smart_button',
+            pattern: /<a[^>]*data-wb-button[^>]*>[\s\S]*?<\/a>/,
+            fields: [
+              { name: 'text', label: '按钮文字', widget: 'string', default: '点这里' },
+              { name: 'url', label: '链接网址', widget: 'string', default: 'https://' }
+            ],
+            toBlock: function (d) { return buildButton(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildButton(d).outerHTML; },
+            htmlSelector: 'a[data-wb-button]',
+            fromBlockHTML: function (n) {
+              return { text: n.innerHTML || '', url: n.getAttribute('href') || 'https://' };
+            },
+            toBlockHTML: function (d) { return buildButton(d); }
+          });
+
+          /* ---- 7. 图注 ---- */
+          safeReg({
+            id: 'wb-caption-html', label: '🖼 图注（图片下方小字）', icon: 'image',
+            pattern: /<em[^>]*data-wb-caption[^>]*>[\s\S]*?<\/em>/,
+            fields: [ { name: 'text', label: '图注文字', widget: 'string' } ],
+            toBlock: function (d) { return buildCaption(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildCaption(d).outerHTML; },
+            htmlSelector: 'em[data-wb-caption]',
+            fromBlockHTML: function (n) { return { text: n.innerHTML || '' }; },
+            toBlockHTML: function (d) { return buildCaption(d); }
+          });
+
+          /* ---- 7.5 图片排版：大小 + 位置 + 文字环绕 ----
+             前台 wb-post.js 认图片地址里的 ?w= / ?f=，这里把用户填的
+             宽度和排版写进地址，并留 data-wb-w / data-wb-f 方便点开再改。 */
+          safeReg({
+            id: 'wb-image-html',
+            label: '🖼 图片排版（大小 / 居中 / 左右环绕）',
+            icon: 'image',
+            pattern: /<img[^>]*data-wb-img[^>]*>/,
+            fields: [
+              { name: 'src', label: '图片（点图标上传/选图；可进入 files 文件夹选已上传的文件）', widget: 'image', media_folder: '/source', public_folder: '/', required: false },
+              { name: 'srcText', label: '或手填图片地址（可留空）', widget: 'string', required: false },
+              { name: 'width', label: '显示宽度（50%、25%、400px 都行；留空＝100%）', widget: 'string', default: '100%' },
+              { name: 'float', label: '位置 / 文字环绕', widget: 'select', default: 'c', options: [
+                { label: '居中 —— 图片独占一行，文字在上下', value: 'c' },
+                { label: '左对齐 —— 图片在左，文字环绕在右', value: 'l' },
+                { label: '右对齐 —— 图片在右，文字环绕在左', value: 'r' },
+                { label: '自动 —— 窄图左环绕，大图居中', value: 'auto' }
+              ] },
+              { name: 'alt', label: '图片说明（替代文字，可不填）', widget: 'string', required: false }
+            ],
+            toBlock: function (d) { return buildImg(d).outerHTML; },
+            fromBlock: function (m) {
+              var str = m && (m[0] || String(m));
+              var tmp = document.createElement('div');
+              tmp.innerHTML = str;
+              var n = tmp.firstElementChild;
+              return n ? imgFrom(n) : {};
+            },
+            toPreview: function (d) { return buildImg(d, true).outerHTML; },
+            htmlSelector: 'img[data-wb-img]',
+            fromBlockHTML: imgFrom,
+            toBlockHTML: function (d) { return buildImg(d); }
+          });
+
+          /* ---- 7.6 写文章常用组件（折叠/双栏/标签/跳转/时间线/视频/金句/进度条）----
+             每个组件都产出带 data-wb-* 标记的 HTML，前台样式在 butterfly 注入。
+             折叠块、金句直接复用已有的 .wb-fold / .wb-quote 样式，不重复造。 */
+          var LINK_OPTS = [
+            { label: '普通视频（B站/抖音/YouTube 分享链接）', value: 'embed' },
+            { label: '本地视频（媒体库上传的 mp4/webm）', value: 'local' }
+          ];
+          var BAR_COLORS = [
+            { label: '蓝色', value: '#2563eb' }, { label: '青色', value: '#06b6d4' },
+            { label: '绿色', value: '#16a34a' }, { label: '橙色', value: '#ea580c' },
+            { label: '紫色', value: '#7c3aed' }, { label: '红色', value: '#dc2626' }
+          ];
+
+          // ① 折叠块（复用前台已有的 details.wb-fold）
+          safeReg({
+            id: 'wb-fold-html', label: '📂 折叠块（点开看更多）', icon: 'unfold_more',
+            pattern: /<details[^>]*data-wb-fold[^>]*>[\s\S]*?<\/details>/,
+            fields: [
+              { name: 'title', label: '标题（折叠前显示）', widget: 'string', default: '点开看更多' },
+              { name: 'content', label: '折叠内容', widget: 'string' }
+            ],
+            toBlock: function (d) { return buildFold(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'details'); },
+            toPreview: function (d) { return buildFold(d).outerHTML; },
+            htmlSelector: 'details[data-wb-fold]',
+            fromBlockHTML: function (n) {
+              var s = n.querySelector('summary');
+              var b = n.querySelector('.wb-fold-body');
+              return { title: s ? s.innerHTML : '', content: b ? b.innerHTML : '' };
+            },
+            toBlockHTML: function (d) { return buildFold(d); }
+          });
+
+          // ② 双栏卡片
+          safeReg({
+            id: 'wb-2col-html', label: '▥ 双栏卡片（左右并排）', icon: 'view_column',
+            pattern: /<div[^>]*data-wb-2col[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'left', label: '左栏内容', widget: 'string' },
+              { name: 'right', label: '右栏内容', widget: 'string' }
+            ],
+            toBlock: function (d) { return build2Col(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'div'); },
+            toPreview: function (d) { return build2Col(d).outerHTML; },
+            htmlSelector: 'div[data-wb-2col]',
+            fromBlockHTML: function (n) {
+              var cs = n.children;
+              return { left: cs[0] ? cs[0].innerHTML : '', right: cs[1] ? cs[1].innerHTML : '' };
+            },
+            toBlockHTML: function (d) { return build2Col(d); }
+          });
+
+          // ③ 彩色标签徽章
+          safeReg({
+            id: 'wb-tag-html', label: '🏷 彩色标签徽章', icon: 'sell',
+            pattern: /<span[^>]*data-wb-tag[^>]*>[\s\S]*?<\/span>/,
+            fields: [
+              { name: 'text', label: '标签文字', widget: 'string', default: '标签' },
+              { name: 'color', label: '颜色', widget: 'select', default: '#2563eb', options: BAR_COLORS }
+            ],
+            toBlock: function (d) { return buildTag(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'span'); },
+            toPreview: function (d) { return buildTag(d).outerHTML; },
+            htmlSelector: 'span[data-wb-tag]',
+            fromBlockHTML: function (n) { return { text: n.innerHTML || '', color: styleVal(n, 'color') || n.getAttribute('data-wb-tag') || '#2563eb' }; },
+            toBlockHTML: function (d) { return buildTag(d); }
+          });
+
+          // ④ 文章内跳转目录
+          safeReg({
+            id: 'wb-jump-html', label: '🔖 文章内跳转目录（锚点按钮）', icon: 'bookmark',
+            pattern: /<div[^>]*data-wb-jump[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'items', label: '跳转项：留空或填 AUTO＝自动列出正文所有标题（推荐）；也可用下方「📑 选标题」面板勾选，或每行「显示名 => #锚点」', widget: 'text', default: '' },
+              { name: 'color', label: '链接底色（点预览里的按钮或卡片按钮可挑选；也可手填 #ff6600，文字保持白色）', widget: 'string', required: false },
+              { name: 'size', label: '字号（点预览里的按钮或卡片按钮可挑选；也可手填 16px）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线（点预览里的按钮或卡片按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
+            ],
+            toBlock: function (d) { return buildJump(d).outerHTML; },
+            // v38：回读 items + 底色/字号/下划线（第一个 a 的内联 style）
+            fromBlock: function (m) {
+              var str = m && (m[0] || String(m));
+              var tmp = document.createElement('div');
+              tmp.innerHTML = str;
+              var n = tmp.firstElementChild;
+              var links = n ? n.querySelectorAll('a') : [];
+              var lines = [];
+              for (var i = 0; i < links.length; i++) {
+                lines.push(links[i].textContent + ' => ' + (links[i].getAttribute('href') || ''));
+              }
+              var f = styleToFields(links.length ? links[0].getAttribute('style') : '');
+              return { items: lines.join('\n'), color: f.color, size: f.size, deco: f.deco };
+            },
+            toPreview: function (d) { return buildJump(d).outerHTML; },
+            htmlSelector: 'div[data-wb-jump]',
+            fromBlockHTML: function (n) {
+              var links = n.querySelectorAll('a');
+              var lines = [];
+              for (var i = 0; i < links.length; i++) {
+                lines.push(links[i].textContent + ' => ' + (links[i].getAttribute('href') || ''));
+              }
+              var f = styleToFields(links.length ? links[0].getAttribute('style') : '');
+              return { items: lines.join('\n'), color: f.color, size: f.size, deco: f.deco };
+            },
+            toBlockHTML: function (d) { return buildJump(d); }
+          });
+
+          // ⑤ 时间线
+          safeReg({
+            id: 'wb-tl-html', label: '🕒 时间线（一条记录）', icon: 'timeline',
+            pattern: /<div[^>]*data-wb-tl[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'time', label: '时间', widget: 'string', default: '2026-01' },
+              { name: 'title', label: '标题', widget: 'string', default: '事件标题' },
+              { name: 'content', label: '内容', widget: 'string', required: false }
+            ],
+            toBlock: function (d) { return buildTl(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'div'); },
+            toPreview: function (d) { return buildTl(d).outerHTML; },
+            htmlSelector: 'div[data-wb-tl]',
+            fromBlockHTML: function (n) {
+              function find(c) { var e = n.querySelector(c); return e ? e.innerHTML : ''; }
+              return { time: find('.wb-tl-time'), title: find('.wb-tl-h'), content: find('.wb-tl-c') };
+            },
+            toBlockHTML: function (d) { return buildTl(d); }
+          });
+
+          // ⑥ 视频卡片
+          safeReg({
+            id: 'wb-video-html', label: '🎬 视频卡片（B站/本地 mp4）', icon: 'play_circle',
+            pattern: /<div[^>]*data-wb-video[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'kind', label: '视频类型', widget: 'select', default: 'embed', options: LINK_OPTS },
+              { name: 'src', label: '网络视频链接（B站/YouTube 分享链接；用本地视频时留空）', widget: 'string', required: false },
+              { name: 'localFile', label: '本地视频（点图标上传或从资源库选；选了它就用它，忽略上面的链接）', widget: 'file', media_folder: '/source/files', public_folder: '/files', required: false },
+              { name: 'caption', label: '视频下方说明（可不填）', widget: 'string', required: false }
+            ],
+            toBlock: function (d) { return buildVideo(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'div'); },
+            toPreview: function (d) { return buildVideo(d).outerHTML; },
+            htmlSelector: 'div[data-wb-video]',
+            fromBlockHTML: function (n) {
+              var f = n.querySelector('iframe'), v = n.querySelector('video');
+              var cap = n.querySelector('.wb-video-cap');
+              var raw = f ? (f.getAttribute('src') || '') : (v ? (v.getAttribute('src') || '') : '');
+              // 把播放器地址还原成原始分享链接，方便点开再改
+              var bv = raw.match(/bvid=(BV[0-9A-Za-z]{10})/);
+              if (bv) raw = 'https://www.bilibili.com/video/' + bv[1];
+              var av = raw.match(/[?&]aid=(\d+)/);
+              if (av) raw = 'https://www.bilibili.com/video/av' + av[1];
+              var yt = raw.match(/youtube\.com\/embed\/([\w-]{11})/);
+              if (yt) raw = 'https://www.youtube.com/watch?v=' + yt[1];
+              // 本地视频回填到 localFile 字段；网络链接回填到 src
+              if (v) return { kind: 'local', src: '', localFile: raw, caption: cap ? cap.innerHTML : '' };
+              return { kind: 'embed', src: raw, localFile: '', caption: cap ? cap.innerHTML : '' };
+            },
+            toBlockHTML: function (d) { return buildVideo(d); }
+          });
+
+          // ⑦ 金句大卡片（复用前台 blockquote.wb-quote）
+          safeReg({
+            id: 'wb-quote2-html', label: '💬 金句大卡片（醒目引文）', icon: 'format_quote',
+            pattern: /<blockquote[^>]*data-wb-quote2[^>]*>[\s\S]*?<\/blockquote>/,
+            fields: [
+              { name: 'text', label: '金句内容', widget: 'string' },
+              { name: 'by', label: '出处（可不填）', widget: 'string', required: false }
+            ],
+            toBlock: function (d) { return buildQuote2(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'blockquote'); },
+            toPreview: function (d) { return buildQuote2(d).outerHTML; },
+            htmlSelector: 'blockquote[data-wb-quote2]',
+            fromBlockHTML: function (n) {
+              var p = n.querySelector('p'), by = n.querySelector('cite');
+              return { text: p ? p.innerHTML : n.innerHTML, by: by ? by.textContent : '' };
+            },
+            toBlockHTML: function (d) { return buildQuote2(d); }
+          });
+
+          // ⑧ 进度条 / 技能条
+          safeReg({
+            id: 'wb-prog-html', label: '📊 进度条 / 技能条', icon: 'linear_scale',
+            pattern: /<div[^>]*data-wb-prog[^>]*>[\s\S]*?<\/div>/,
+            fields: [
+              { name: 'label', label: '名称', widget: 'string', default: '熟练度' },
+              { name: 'value', label: '百分比（0-100）', widget: 'string', default: '80' },
+              { name: 'color', label: '颜色', widget: 'select', default: '#2563eb', options: BAR_COLORS }
+            ],
+            toBlock: function (d) { return buildProg(d).outerHTML; },
+            fromBlock: function (m) { return htmlToData(m, 'div'); },
+            toPreview: function (d) { return buildProg(d).outerHTML; },
+            htmlSelector: 'div[data-wb-prog]',
+            fromBlockHTML: function (n) {
+              var lab = n.querySelector('.wb-prog-h'), bar = n.querySelector('.wb-prog-t i');
+              var name = '', val = '80';
+              if (lab) {
+                var spans = lab.querySelectorAll('span');
+                name = spans[0] ? spans[0].textContent : '';
+                if (spans[1]) val = String(spans[1].textContent).replace('%', '');
+              }
+              var col = bar ? (bar.getAttribute('data-wb-color') || '') : '';
+              if (!col && bar) { var cm = (bar.getAttribute('class') || '').match(/wb-bar-([0-9a-f]{6})/i); if (cm) col = '#' + cm[1]; }
+              return { label: name, value: val, color: col || '#2563eb' };
+            },
+            toBlockHTML: function (d) { return buildProg(d); }
+          });
+
+          /* ---- 8. 分割线 ---- */
+          safeReg({
+            id: 'wb-hr-html', label: '➖ 分割线', icon: 'remove',
+            pattern: /<hr[^>]*data-wb-hr[^>]*>/,
+            fields: [ { name: 'note', label: '备注（可不填）', widget: 'string', required: false } ],
+            toBlock: function () { return '<hr data-wb-hr="1">'; },
+            fromBlock: function () { return { note: '' }; },
+            toPreview: function () { return '<hr>'; },
+            htmlSelector: 'hr[data-wb-hr]',
+            fromBlockHTML: function () { return { note: '' }; },
+            toBlockHTML: function () { return el('hr', { 'data-wb-hr': '1' }); }
+          });
+
+          /* ---- 9. 表格 ---- */
+          safeReg({
+            id: 'wb-table-html', label: '📊 表格（填行列自动生成）', icon: 'grid_on',
+            pattern: /<table[^>]*data-wb-table[^>]*>[\s\S]*?<\/table>/,
+            fields: [
+              { name: 'cols', label: '列数（2-6）', widget: 'select', default: '3', options: [
+                { label: '2 列', value: '2' }, { label: '3 列', value: '3' }, { label: '4 列', value: '4' },
+                { label: '5 列', value: '5' }, { label: '6 列', value: '6' }
+              ] },
+              { name: 'rows', label: '数据行数（1-10）', widget: 'select', default: '2', options: [
+                { label: '1 行', value: '1' }, { label: '2 行', value: '2' }, { label: '3 行', value: '3' },
+                { label: '4 行', value: '4' }, { label: '5 行', value: '5' }
+              ] }
+            ],
+            toBlock: function (d) { return buildTable(d).outerHTML; },
+            fromBlock: function () { return {}; },
+            toPreview: function (d) { return buildTable(d).outerHTML; },
+            htmlSelector: 'table[data-wb-table]',
+            fromBlockHTML: function (n) {
+              return { cols: n.getAttribute('data-wb-cols') || '3', rows: n.getAttribute('data-wb-rows') || '2' };
+            },
+            toBlockHTML: function (d) { return buildTable(d); }
+          });
+
+          /* ---- 10. 站内文章链接（v32：不再硬编码文章列表，改用和跳转目录一致的多行「链接项」。
+             文章再多也不怕——列表由「🔗 选文章」面板在线拉取，或手填任意 /文章地址/。
+             v34：修复注册失败——Sveltia 校验要求 htmlSelector 必须指名元素类型（如 a[…]、div[…]），
+             v32 的纯属性选择器 [data-wb-postlink] 未通过校验，组件整个被丢弃（菜单消失、旧链接变纯文字）。
+             pattern 同步改为无反向引用的两段备选，避免组号在 Sveltia 内部重组时错位。
+             并新增 链接颜色/字号/下划线 自定义字段（预览用内联 style，和彩色文字同一机制）。 ---- */
+          safeReg({
+            id: 'wb-postlink-html', label: '🔗 站内文章链接（可多条）', icon: 'link',
+            // 兼容旧数据：老文章是单个 <a data-wb-postlink>；v32 起是 <div data-wb-postlink> 包多条
+            pattern: /<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>|<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/,
+            fields: [
+              { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' },
+              { name: 'color', label: '链接底色（点预览里的按钮或卡片按钮可挑选；也可手填 #ff6600，文字保持白色）', widget: 'string', required: false },
+              { name: 'size', label: '字号（点预览里的按钮或卡片按钮可挑选；也可手填 16px）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线（点预览里的按钮或卡片按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
+            ],
+            toBlock: function (d) { return buildPostLink(d).outerHTML; },
+            fromBlock: function (m) { return postLinkFromHtml(m); },
+            toPreview: function (d) { return buildPostLink(d).outerHTML; },
+            htmlSelector: 'a[data-wb-postlink],div[data-wb-postlink]',
+            fromBlockHTML: function (n) { return postLinkFromNode(n); },
+            toBlockHTML: function (d) { return buildPostLink(d); }
+          });
+
+          /* ---- 11+. 彩色文字 / 文字大小：和强调文字一样，插入弹面板，点击已插入的文字再弹面板改 ----
+             旧版本是 11 个固定值按钮，插入后变原子节点就没法再改。
+             现在合并成两个通用组件：onInsert 弹对应面板，onEdit 同样弹面板原地更新。
+             旧文章里的 data-wb-ic="color-xxx" / "size-xxx" 仍能被 pattern 命中并回读。 */
+          function inlineKey(kind, value) {
+            return kind + '-' + String(value || '').replace(/[^0-9a-zA-Z]/g, '');
+          }
+          function inlineHtml(kind, d) {
+            d = d || {};
+            var color = kind === 'color' ? (d.color || '#e60000') : (d.color || '');
+            var size = kind === 'size' ? (d.size || '20px') : (d.size || '');
+            var key = inlineKey(kind, kind === 'color' ? color : size);
+            var style = (color ? 'color:' + color + ';' : '') + (size ? 'font-size:' + size + ';' : '');
+            var cls = 'wb-inline' + (size ? ' ' + sizeClass(size) : '');
+            var span = el('span', { 'data-wb-ic': key, 'class': cls, 'style': style });
+            // 内容优先用存下来的富文本（带 <em>/<strong> 等），没有才退回纯文字
+            var fallback = d.text == null || d.text === '' ? (kind === 'color' ? '彩色文字' : '示例文字') : d.text;
+            setHtml(span, (d.html != null && d.html !== '') ? d.html : esc(fallback));
+            return span.outerHTML;
+          }
+          function inlineFrom(node) {
+            return {
+              text: node.textContent || '',
+              html: node.innerHTML || '',
+              color: styleVal(node, 'color') || '',
+              size: styleVal(node, 'font-size') || sizeFromClass(node) || ''
+            };
+          }
+          function regInlineSmart(kind, label, icon) {
+            var pattern = wbSpanRe('data-wb-ic="' + kind + '-[^"]*"');
+            function make(d) {
+              var tmp = document.createElement('div');
+              tmp.innerHTML = inlineHtml(kind, d);
+              return tmp.firstChild;
+            }
+            function pick(current, text, editing) {
+              return pickStyle(current, text, kind).then(function (p) {
+                if (!p) return null;
+                // 恢复默认：插入时返回空值让 Sveltia 换成纯文本；编辑时主动派发 insertText
+                if (p.clear) { if (editing) clearFormatEditingComponent(); return null; }
+                var out = {
+                  text: text || (kind === 'color' ? '彩色文字' : '示例文字'),
+                  color: (current && current.color) || '',
+                  size: (current && current.size) || '',
+                  html: p.html
+                };
+                if (kind === 'color') out.color = p.color; else out.size = p.size;
+                return out;
+              });
+            }
+            safeReg({
+              id: 'wb-ic-' + kind,
+              label: label,
+              icon: icon,
+              pattern: pattern,
+              fields: [
+                { name: 'text', label: '文字', widget: 'string' },
+                { name: 'color', label: '颜色', widget: 'string' },
+                { name: 'size', label: '字号', widget: 'string' }
+              ],
+              toBlock: function (d) { return inlineHtml(kind, d); },
+              fromBlock: function (m) {
+                var str = m && (m[0] || String(m));
+                var tmp = document.createElement('div');
+                tmp.innerHTML = str;
+                return tmp.firstElementChild ? inlineFrom(tmp.firstElementChild) : {};
+              },
+              toPreview: function (d) { return inlineHtml(kind, d); },
+              inlinePattern: {
+                onInsert: function (ctx) {
+                  var text = (ctx && ctx.selectedText) || '';
+                  // 插入前先把选区里已有的加粗、斜体抓下来，组件里一并保留
+                  var rich = wbCaptureRichHtml(text);
+                  return pick({ html: rich }, text, false);
+                },
+                onEdit: function (ctx) {
+                  var data = (ctx && ctx.data) || {};
+                  markEditingComponent();
+                  return pick(data, data.text, true);
+                }
+              },
+              htmlSelector: 'span[data-wb-ic^="' + kind + '-"]',
+              fromBlockHTML: inlineFrom,
+              toBlockHTML: make
+            });
+          }
+          regInlineSmart('color', '🖍 彩色文字（点已插入的文字可改颜色）', 'format_color_text');
+          regInlineSmart('size', '🔤 文字大小（点已插入的文字可改字号）', 'format_size');
+
+          /* ---- 12. 强调文字：颜色+字号一次设好，点一下还能再改 ----
+             为什么可行：Sveltia 对 inline 组件的 onInsert / onEdit 都是 await 调用的，
+             插入时弹面板等选择；已插入的组件点击会走 onEdit，返回新数据即原地更新。
+             这样不用"先变色→再选中→再变字号"，也不会卡在原子节点选不中。 */
+          safeReg({
+            id: 'wb-em-html',
+            label: '🎯 强调文字（一次设颜色+字号，点它能改）',
+            icon: 'format_color_text',
+            pattern: wbSpanRe('data-wb-em'),
+            fields: [
+              { name: 'text', label: '文字', widget: 'string' }
+            ],
+            toBlock: function (d) { return emHtml(d); },
+            fromBlock: function (m) {
+              var str = m && (m[0] || String(m));
+              var tmp = document.createElement('div');
+              tmp.innerHTML = str;
+              var n = tmp.firstElementChild;
+              return n ? emFrom(n) : {};
+            },
+            toPreview: function (d) { return emHtml(d); },
+            htmlSelector: 'span[data-wb-em]',
+            fromBlockHTML: function (n) { return emFrom(n); },
+            toBlockHTML: function (d) {
+              var tmp = document.createElement('div');
+              tmp.innerHTML = emHtml(d);
+              return tmp.firstChild;
+            },
+            inlinePattern: {
+              onInsert: function (ctx) {
+                var text = (ctx && ctx.selectedText) || '';
+                // 插入前先把选区里已有的加粗、斜体抓下来，组件里一并保留
+                var rich = wbCaptureRichHtml(text);
+                return pickStyle({ html: rich }, text).then(function (p) {
+                  if (!p) return null;
+                  if (p.clear) return null; // Sveltia 会把选区替换成纯文本
+                  return { text: text || '强调文字', color: p.color, size: p.size, html: p.html };
+                });
+              },
+              onEdit: function (ctx) {
+                var data = (ctx && ctx.data) || {};
+                markEditingComponent();
+                return pickStyle(data, data.text).then(function (p) {
+                  if (!p) return null;
+                  if (p.clear) { clearFormatEditingComponent(); return null; }
+                  return { text: data.text || '强调文字', color: p.color, size: p.size, html: p.html };
+                });
+              }
+            }
+          });
+
+          /* ---- 13. 清除格式 ----
+             Sveltia 源码里 inlinePattern.onInsert 若没有返回对象，
+             会直接把临时组件节点替换成「纯文本节点」。所以这里故意返回 null：
+             选中任何带颜色/字号/加粗的文字，点它就会变回普通文字，可继续编辑。 */
+          safeReg({
+            id: 'wb-clear-html',
+            label: '🧹 清除格式（选中文字后点这里，恢复普通文字）',
+            icon: 'format_clear',
+            pattern: /<span[^>]*data-wb-clear[^>]*>[\s\S]*?<\/span>/,
+            fields: [{ name: 'text', label: '文字', widget: 'string' }],
+            toBlock: function (d) { return clearHtml(d); },
+            fromBlock: function (m) {
+              var str = m && (m[0] || String(m));
+              var tmp = document.createElement('div');
+              tmp.innerHTML = str;
+              return { text: tmp.textContent || '' };
+            },
+            toPreview: function (d) { return clearHtml(d); },
+            htmlSelector: 'span[data-wb-clear]',
+            fromBlockHTML: function (n) { return { text: n.textContent || '' }; },
+            toBlockHTML: function (d) {
+              var tmp = document.createElement('div');
+              tmp.innerHTML = clearHtml(d);
+              return tmp.firstChild;
+            },
+            inlinePattern: {
+              onInsert: function () { return null; }
+            }
+          });
+
+          window.__wbHtmlComboReady = true;
+          return true;
+        } catch (e) {
+          window.__wbHtmlComboError = String(e && e.message || e);
+          console.error('[组件注册总入口失败]', e);
+          return false;
+        }
+      }
+
+      /* ---------- 各组件的 DOM 构造（inline + class 双写） ---------- */
+      function clearHtml(d) {
+        d = d || {};
+        var e = el('span', { 'data-wb-clear': '1' }, esc(d.text || '普通文字'));
+        return e.outerHTML;
+      }
+      function buildCombo(d) {
+        d = d || {};
+        var align = d.align || 'center', color = d.color || '#e60000', size = d.size || '20px';
+        var e = el('div', {
+          'data-wb-combo': '1',
+          'class': sizeClass(size),
+          'style': 'text-align:' + align + ';color:' + color + ';font-size:' + size + (d.bold ? ';font-weight:bold' : '') + ';'
+        });
+        return setHtml(e, d.text || '要排版的文字');
+      }
+      function buildAlign(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-align': '1', 'style': 'text-align:' + (d.align || 'center') + ';' });
+        return setHtml(e, d.text || '居中文字');
+      }
+      function buildColor(d) {
+        d = d || {};
+        var e = el('span', { 'data-wb-color': '1', 'style': 'color:' + (d.color || '#e60000') + ';' });
+        return setHtml(e, d.text || '彩色文字');
+      }
+      function buildSize(d) {
+        d = d || {};
+        var s = d.size || '20px';
+        var e = el('span', { 'data-wb-size': '1', 'class': sizeClass(s), 'style': 'font-size:' + s + ';' });
+        return setHtml(e, d.text || '不同字号的文字');
+      }
+      // 提示卡片的标记（如「💡 提示：」）是拼在正文前面的，
+      // 以前导入时把整段 innerHTML（含标记）当成正文存下来，
+      // 下次导出又套一层标记，于是每保存一次就多重复一遍
+      // （线上那篇「测试」已经叠了 4 层）。
+      // 这里把开头重复的标记全部剥掉，只留真正的正文。
+      var WB_CALLOUT_MARKS = ['💡 提示：', '⚠️ 注意：', '📌 重点：', '🚫 警告：', '💬 金句：', '💬 ',
+        '提示：', '注意：', '重点：', '警告：', '金句：', '💡 ', '⚠️ ', '📌 ', '🚫 '];
+      function wbStripCalloutMark(inner) {
+        var h = String(inner == null ? '' : inner);
+        var changed = true;
+        while (changed) {
+          changed = false;
+          for (var i = 0; i < WB_CALLOUT_MARKS.length; i++) {
+            var m = WB_CALLOUT_MARKS[i];
+            if (h.indexOf(m) === 0) { h = h.slice(m.length); changed = true; break; }
+          }
+        }
+        return h.replace(/^[ \t\r\n]+/, '');
+      }
+      function buildCallout(d) {
+        d = d || {};
+        var type = d.type || '提示';
+        var mark = { '提示': '💡 提示：', '注意': '⚠️ 注意：', '重点': '📌 重点：', '警告': '🚫 警告：', '金句': '💬 ' }[type] || '提示：';
+        var e = el('blockquote', { 'data-wb-callout': type, 'class': 'wb-callout-hl' });
+        return setHtml(e, esc(mark) + (d.content || ''));
+      }
+      function buildButton(d) {
+        d = d || {};
+        return el('a', { 'data-wb-button': '1', 'class': 'wb-btn-hl', 'href': d.url || 'https://', 'target': '_blank', 'rel': 'noopener noreferrer' }, esc(d.text || '点这里'));
+      }
+      function buildCaption(d) {
+        d = d || {};
+        return el('em', { 'data-wb-caption': '1', 'class': 'wb-cap-hl' }, esc(d.text || '图注说明'));
+      }
+      // 图片排版：剥掉旧的地址参数，得到干净原图地址（避免重复编辑越堆越长）
+      function imgBaseSrc(src) {
+        return String(src || '')
+          .replace(/([?#&])w=[^&#]*/gi, '$1')
+          .replace(/([?#&])f=[^&#]*/gi, '$1')
+          .replace(/[?&#]+$/, '');
+      }
+      function imgFrom(n) {
+        var src = n.getAttribute('src') || '';
+        var w = n.getAttribute('data-wb-w') || '';
+        var f = n.getAttribute('data-wb-f') || '';
+        // data 属性若被编辑器擦掉，退回从地址参数解析，保证点开还能改
+        if (!w) { var mw = src.match(/[?#&]w=([0-9]{1,4}(?:\.[0-9]+)?)(%25|%|px)?/i); if (mw) w = mw[1] + (mw[2] === 'px' ? 'px' : '%'); }
+        if (!f) { var mf = src.match(/[?#&]f=([a-z]+)/i); if (mf) f = mf[1]; }
+        var clean = imgBaseSrc(src);
+        return { src: clean, srcText: clean, width: w, float: f || 'c', alt: n.getAttribute('alt') || '' };
+      }
+      function buildImg(d, forPreview) {
+        d = d || {};
+        // src 来自 image widget（上传/图库），srcText 是手填兜底；两者取其一
+        var raw = d.src || d.srcText || '';
+        // 先剥掉旧参数，得到干净原图地址，再用 ?w= 拼新尺寸。
+        var base = imgBaseSrc(raw) || '/img/example.png';
+        var w = String(d.width || '').trim();
+        var f = d.float || 'c';
+        // 【v13 关键】尺寸写回地址参数 ?w=5%25&f=c（恢复 v7 已验证机制）。
+        // v12 曾用 #w= 片段求"改尺寸零下载"，但改片段不触发浏览器重渲染，
+        // Sveltia 一直显示旧图 → 大小不变。的地址参数会强制预览图按新宽度重绘。
+        var extra = [];
+        if (w) extra.push('w=' + encodeURIComponent(w));
+        if (f && f !== 'auto') extra.push('f=' + f);
+        var src = base + (extra.length ? (base.indexOf('?') >= 0 ? '&' : '?') + extra.join('&') : '');
+        var attrs = {
+          'data-wb-img': '1', 'data-wb-w': w, 'data-wb-f': f,
+          'src': src, 'alt': d.alt || ''
+        };
+        // 宽度写进 inline style（Sveltia DOMPurify 白名单保留 width），这样右侧整篇预览
+        // 和正文都能立即看到 50%/25%；对齐靠 class + 预览脚本/前台脚本兜底。
+        var st = [];
+        if (w) st.push('width:' + w, 'max-width:100%', 'height:auto');
+        if (st.length) attrs['style'] = st.join(';');
+        attrs['class'] = 'wb-img-prev wb-img-prev-' + (f === 'l' ? 'l' : f === 'r' ? 'r' : f === 'c' ? 'c' : 'auto');
+        return el('img', attrs);
+      }
+      // 新组件通用的 fromBlock：从匹配串里取第一个元素的 data-* 属性
+      function htmlToData(m, tag) {
+        var str = m && (m[0] || String(m));
+        var tmp = document.createElement('div');
+        tmp.innerHTML = str;
+        var n = tmp.firstElementChild;
+        if (!n) return {};
+        var d = {};
+        for (var i = 0; i < n.attributes.length; i++) {
+          var a = n.attributes[i];
+          if (a.name.indexOf('data-wb-') === 0) d[a.name.slice(8).replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); })] = a.value;
+        }
+        return d;
+      }
+      function buildFold(d) {
+        d = d || {};
+        var e = el('details', { 'data-wb-fold': '1', 'class': 'wb-fold' });
+        e.appendChild(el('summary', {}, esc(d.title || '点开看更多')));
+        var body = el('div', { 'class': 'wb-fold-body' });
+        setHtml(body, d.content || '<p>折叠内容</p>');
+        e.appendChild(body);
+        return e;
+      }
+      function build2Col(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-2col': '1', 'class': 'wb-2col' });
+        var l = el('div', { 'class': 'wb-2col-c' }); setHtml(l, d.left || '左栏内容');
+        var r = el('div', { 'class': 'wb-2col-c' }); setHtml(r, d.right || '右栏内容');
+        e.appendChild(l); e.appendChild(r);
+        return e;
+      }
+      function buildTag(d) {
+        d = d || {};
+        var color = d.color || '#2563eb';
+        return el('span', { 'data-wb-tag': color, 'class': 'wb-tag', 'style': 'color:' + color + ';border:1px solid ' + color }, esc(d.text || '标签'));
+      }
+      // 标题文本 -> 锚点 id（与前台 wb-post.js 的 wbHeadingId 规则一致）
+      function wbHeadingId(text) {
+        return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+      }
+      // 从正文编辑器读取所有标题，供跳转目录自动选题
+      // v28：只认 Lexical 正文里真正的 h1-h6，排除浮层/弹窗/面板里的说明性 h 标签
+      //（曾把 .wb-pick 浮层的「🎯 强调这段文字」等 h3 当成正文标题抓进来）
+      function wbIsBodyHeading(h) {
+        if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
+        // 浮层、弹窗、字段面板、工具提示里的 h 一律不算正文标题
+        if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+        // v29：组件的字段标签（「显示宽度」「视频类型」等）也是 h3/h4，
+        // 它们位于 Lexical 的原子组件节点里（data-component-name /
+        // contenteditable="false"）。正文真标题一定在可编辑块里，绝不在其中。
+        if (h.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-img],[data-wb-video],[data-wb-jump],[data-wb-2col],[data-wb-tl],[data-wb-quote2],[data-wb-prog],[data-wb-table],[data-wb-combo],[class*="wb-field"],.wb-pick')) return false;
+        // 已知的工具浮层标题文案，直接排除
+        var t = (h.textContent || '').trim();
+        if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
+        return true;
+      }
+      // v30：很多人写标题不用 H 样式，而是「整段加粗居中」的普通段落，
+      // 例如 <p style="text-align:center"><strong>定风波·莫听穿林打叶声</strong></p>。
+      // 这类段落也算标题。判定要严：p 的直接子元素只能恰好是一个 <strong>/<b>，
+      // 且不在组件节点里、strong 内不再套 span（排除「彩色文字」那类强调）。
+      function wbIsVisualTitle(p) {
+        if (!p || !/^P$/i.test(p.tagName || '')) return false;
+        if (p.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-jump]')) return false;
+        var txt = (p.textContent || '').trim();
+        if (!txt || txt.length > 40) return false;
+        var kids = [];
+        for (var c = 0; c < p.childNodes.length; c++) {
+          var n = p.childNodes[c];
+          if (n.nodeType === 3) { if ((n.nodeValue || '').trim()) return false; continue; }
+          if (n.nodeType === 1) kids.push(n);
+        }
+        if (kids.length !== 1 || !/^(STRONG|B)$/i.test(kids[0].tagName || '')) return false;
+        if (kids[0].querySelector('span')) return false;
+        if (/设置文字颜色|设置文字大小|强调这段文字/.test(txt)) return false;
+        return true;
+      }
+      function wbCollectHeadings() {
+        var ed = wbSel.editor && wbSel.editor.isConnected ? wbSel.editor
+          : document.querySelector('[data-lexical-editor]');
+        if (!ed) return [];
+        var out = [], seen = {};
+        // h 与视觉标题一起按 DOM 顺序扫，天然保持正文先后
+        var nodes = ed.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i], txt = '';
+          if (/^H[1-6]$/i.test(n.tagName || '')) {
+            if (!wbIsBodyHeading(n)) continue;
+            txt = (n.textContent || '').trim();
+          } else if (wbIsVisualTitle(n)) {
+            txt = (n.textContent || '').trim();
+          }
+          if (!txt || seen[txt]) continue;
+          seen[txt] = 1;
+          out.push(txt);
+        }
+        return out;
+      }
+      function buildJump(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-jump': '1', 'class': 'wb-jump' });
+        var items = String(d.items || '').trim();
+        var lines;
+        // AUTO = 自动把正文里所有标题列成跳转按钮，不用手找 id
+        if (!items || /^auto$/i.test(items)) {
+          lines = wbCollectHeadings().map(function (t) { return t + ' => #' + wbHeadingId(t); });
+          if (!lines.length) lines = ['（插入前先在正文写好标题）=> #'];
+        } else {
+          lines = items.split(/\r?\n/);
+        }
+        // v38：和站内链接一样支持 底色/字号/下划线（颜色改胶囊背景，文字保持白色）
+        var st = '';
+        var color = String(d.color || '').trim();
+        var size = String(d.size || '').trim();
+        var deco = d.deco === 'u' ? 'underline' : (d.deco === 'n' ? 'none' : '');
+        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'background:' + color + ';color:#fff;';
+        if (size && /^\d{1,4}(?:\.\d+)?(?:px|em|rem|%)$/.test(size)) st += 'font-size:' + size + ';';
+        if (deco) st += 'text-decoration:' + deco + ';';
+        lines.forEach(function (line) {
+          var parts = line.split(/\s*=>\s*/);
+          var label = parts[0].trim(); if (!label) return;
+          var href = (parts[1] || '#' + wbHeadingId(label)).trim();
+          var attrs = { 'href': href };
+          if (st) attrs['style'] = st;
+          e.appendChild(el('a', attrs, esc(label)));
+        });
+        if (!e.children.length) e.appendChild(el('a', { 'href': '#' }, '示例'));
+        return e;
+      }
+      // v38：从内联 style 反读 底色/字号/下划线（回填组件字段用）
+      function styleToFields(st) {
+        st = String(st || '');
+        var out = { color: '', size: '', deco: '' };
+        var m = st.match(/background(?:-color)?\s*:\s*([^;]+)/i);
+        if (m) out.color = m[1].trim();
+        m = st.match(/font-size\s*:\s*([^;]+)/i);
+        if (m) out.size = m[1].trim();
+        if (/text-decoration\s*:[^;]*underline/i.test(st)) out.deco = 'u';
+        else if (/text-decoration\s*:[^;]*none/i.test(st)) out.deco = 'n';
+        return out;
+      }
+      function buildTl(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-tl': '1', 'class': 'wb-tl' });
+        e.appendChild(el('div', { 'class': 'wb-tl-time' }, esc(d.time || '')));
+        e.appendChild(el('div', { 'class': 'wb-tl-h' }, esc(d.title || '事件标题')));
+        if (d.content) { var c = el('div', { 'class': 'wb-tl-c' }); setHtml(c, d.content); e.appendChild(c); }
+        return e;
+      }
+      function buildVideo(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-video': '1', 'class': 'wb-video' });
+        var local = String(d.localFile || '').trim();
+        var src = String(d.src || '').trim();
+        // 选了本地文件就用它（不管 kind）；否则按 kind 处理网络链接
+        if (local || d.kind === 'local') {
+          e.appendChild(el('video', { 'src': local || src || '/files/demo.mp4', 'controls': 'controls', 'style': 'width:100%;border-radius:10px' }));
+        } else {
+          var embed = wbVideoEmbed(src);
+          e.appendChild(el('div', { 'class': 'wb-video-box' }, embed));
+        }
+        if (d.caption) e.appendChild(el('div', { 'class': 'wb-video-cap' }, esc(d.caption)));
+        return e;
+      }
+      // 把 B站/YouTube 分享链接转成可直接嵌播放器的地址
+      function wbVideoEmbed(url) {
+        var u = String(url || '').trim();
+        if (!u) u = 'https://www.bilibili.com/video/BV1xx411c7mD';
+        var bv = u.match(/(BV[0-9A-Za-z]{10})/);
+        if (bv) return '<iframe src="//player.bilibili.com/player.html?bvid=' + bv[1] + '&page=1&high_quality=1" scrolling="no" frameborder="0" allowfullscreen="true"></iframe>';
+        var av = u.match(/av(\d+)/i);
+        if (av) return '<iframe src="//player.bilibili.com/player.html?aid=' + av[1] + '&page=1" scrolling="no" frameborder="0" allowfullscreen="true"></iframe>';
+        var yt = u.match(/(?:v=|youtu\.be\/|embed\/)([\w-]{11})/);
+        if (yt) return '<iframe src="//www.youtube.com/embed/' + yt[1] + '" frameborder="0" allowfullscreen="true"></iframe>';
+        return '<iframe src="' + esc(u) + '" frameborder="0" allowfullscreen="true"></iframe>';
+      }
+      function buildQuote2(d) {
+        d = d || {};
+        var e = el('blockquote', { 'data-wb-quote2': '1', 'class': 'wb-quote wb-quote2' });
+        e.appendChild(el('p', {}, esc(d.text || '一句值得记住的话')));
+        if (d.by) e.appendChild(el('cite', {}, '—— ' + d.by));
+        return e;
+      }
+      function buildProg(d) {
+        d = d || {};
+        var val = Math.max(0, Math.min(100, parseInt(d.value, 10) || 0));
+        var color = d.color || '#2563eb';
+        var e = el('div', { 'data-wb-prog': '1', 'class': 'wb-prog' });
+        var h = el('div', { 'class': 'wb-prog-h' });
+        h.appendChild(el('span', {}, esc(d.label || '进度')));
+        h.appendChild(el('span', {}, val + '%'));
+        e.appendChild(h);
+        var t = el('div', { 'class': 'wb-prog-t' });
+        var colorCls = 'wb-bar-' + String(color).replace(/^#/, '');
+        t.appendChild(el('i', { 'data-wb-color': color, 'class': colorCls, 'style': 'width:' + val + '%;background:' + color }));
+        e.appendChild(t);
+        return e;
+      }
+      function buildTable(d) {
+        d = d || {};
+        var cols = Math.max(2, Math.min(6, parseInt(d.cols, 10) || 3));
+        var rows = Math.max(1, Math.min(5, parseInt(d.rows, 10) || 2));
+        var t = el('table', { 'data-wb-table': '1', 'class': 'wb-table-hl', 'data-wb-cols': String(cols), 'data-wb-rows': String(rows) });
+        var thead = document.createElement('thead'), hr = document.createElement('tr');
+        var tbody = document.createElement('tbody');
+        for (var c = 1; c <= cols; c++) {
+          var th = document.createElement('th'); th.textContent = '列' + c; hr.appendChild(th);
+        }
+        thead.appendChild(hr); t.appendChild(thead);
+        for (var r = 0; r < rows; r++) {
+          var tr = document.createElement('tr');
+          for (var k = 0; k < cols; k++) { var td = document.createElement('td'); td.textContent = ' '; tr.appendChild(td); }
+          tbody.appendChild(tr);
+        }
+        t.appendChild(tbody);
+        return t;
+      }
+      function buildPostLink(d) {
+        d = d || {};
+        var e = el('div', { 'data-wb-postlink': '1', 'class': 'wb-postlink' });
+        // v38：颜色改胶囊底色（背景填充），文字保持白色；下划线/字号不变
+        var st = '';
+        var color = String(d.color || '').trim();
+        var size = String(d.size || '').trim();
+        var deco = d.deco === 'u' ? 'underline' : (d.deco === 'n' ? 'none' : '');
+        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'background:' + color + ';color:#fff;';
+        if (size && /^\d{1,4}(?:\.\d+)?(?:px|em|rem|%)$/.test(size)) st += 'font-size:' + size + ';';
+        if (deco) st += 'text-decoration:' + deco + ';';
+        var added = 0;
+        String(d.items || '').split(/\r?\n/).forEach(function (line) {
+          line = (line || '').trim(); if (!line) return;
+          var parts = line.split(/\s*=>\s*/);
+          var label = (parts[0] || '').trim(); if (!label) return;
+          var href = (parts[1] || '').trim() || '#';
+          // v41：站内文章链接统一新窗口打开
+          var attrs = { 'href': href, 'target': '_blank', 'rel': 'noopener' };
+          if (st) attrs['style'] = st;
+          e.appendChild(el('a', attrs, esc(label)));
+          added++;
+        });
+        // 兼容旧版单选字段：items 为空但 post/text 有值（旧文章数据残留时仍能渲染）
+        if (!added && (d.post || d.text)) {
+          var url = d.post || POSTS[0].value, label = d.text || '';
+          if (!label) { for (var i = 0; i < POSTS.length; i++) if (POSTS[i].value === url) { label = POSTS[i].label; break; } }
+          if (!label) label = url;
+          var a2 = { 'href': url }; if (st) a2['style'] = st;
+          e.appendChild(el('a', a2, esc(label)));
+          added++;
+        }
+        if (!added) e.appendChild(el('a', st ? { 'href': '#', 'style': st } : { 'href': '#' }, '示例文章链接'));
+        return e;
+      }
+      // v34：从匹配到的 HTML / DOM 节点回读（兼容旧 <a> 与新 <div> 两种结构；同时读出自定义样式）
+      function postLinkFromNode(n) {
+        var o = { items: '', color: '', size: '', deco: '' };
+        if (!n) return o;
+        var links = /^a$/i.test(n.tagName || '') ? [n] : n.querySelectorAll('a');
+        var lines = [];
+        for (var i = 0; i < links.length; i++) {
+          var href = links[i].getAttribute('href') || '';
+          if (!href || href === '#') continue;
+          var label = (links[i].textContent || '').trim() || href;
+          lines.push(label + ' => ' + href);
+        }
+        o.items = lines.join('\n');
+        var first = links[0];
+        if (first) {
+          // v38：颜色现在写在胶囊背景上
+          o.color = styleVal(first, 'background-color') || styleVal(first, 'background') || '';
+          o.size = styleVal(first, 'font-size') || '';
+          var td = styleVal(first, 'text-decoration') || '';
+          o.deco = /underline/i.test(td) ? 'u' : (/none/i.test(td) ? 'n' : '');
+        }
+        return o;
+      }
+      function postLinkFromHtml(m) {
+        var box = document.createElement('div');
+        setHtml(box, m);
+        return postLinkFromNode(box);
+      }
+
+      // CMS 可能是先占位后赋值，用 setter 钩住，赋值那一刻立刻注册
+      var _cms = window.CMS;
+      if (!registerAll()) {
+        Object.defineProperty(window, 'CMS', {
+          configurable: true,
+          get: function () { return _cms; },
+          set: function (v) {
+            _cms = v;
+            try { if (v) registerAll(); } catch (e) {}
+          }
+        });
+      }
+
+      /* ---------- 正文「插入」菜单顺序 ----------
+         顺序保存在 site.yml 的 editor_components，构建时由 scripts/admin-gate.js
+         内联成 window.__WB_EDITOR_ORDER__。这里在 CMS 读取 config.yml 时临时
+         注入 field_defaults.richtext.editor_components，Sveltia 会按这个顺序
+         排「插入」菜单。因为顺序文件在 Git 里，改一次所有设备同步。 */
+      function applyToolbarOrder() {
+        if (window.__wbConfigFetchPatched) return;
+        window.__wbConfigFetchPatched = true;
+        var order = window.__WB_EDITOR_ORDER__;
+        if (!Array.isArray(order) || !order.length || typeof window.fetch !== 'function') return;
+        var origFetch = window.fetch;
+        window.fetch = function (input, init) {
+          // Sveltia 0.270 用 fetch(new URL(...)) 加载 config.yml，传进来的是 URL 对象：
+          // 它只有 href、没有 url 属性。以前只认字符串/Request(.url)，于是
+          // config.yml 请求被原样放行，field_defaults 顺序注入从未生效，
+          // 「插入」菜单一直按组件注册顺序排，站点设置里排的顺序不起作用。
+          var url = typeof input === 'string' ? input
+            : (input && (input.url || input.href)) || '';
+          if (!/\/config\.yml(?:\?|$)/.test(url) || /\/(cms|cms-html|tina)\//.test(url)) {
+            return origFetch.apply(window, arguments);
+          }
+          return origFetch.call(window, input, init).then(function (res) {
+            return res.text().then(function (body) {
+              // 已显式配置过就尊重原配置，不重复注入
+              if (/^field_defaults\s*:/m.test(body)) return res;
+              var lines = ['field_defaults:', '  richtext:', '    editor_components:'];
+              order.forEach(function (id) { lines.push('      - ' + JSON.stringify(String(id))); });
+              var opts = { status: res.status, statusText: res.statusText, headers: res.headers };
+              return new Response(lines.join('\n') + '\n' + body, opts);
+            });
+          });
+        };
+        window.__wbToolbarOrderApplied = order.slice();
+      }
+
+      // 真正启动 CMS。密码门验证通过后才会调用它（没设密码则立即调用）。
+      window.__wbStartCMS = function () {
+        if (window.__wbCMSStarted) return;
+        if (typeof window.CMS === 'undefined' || typeof window.CMS.init !== 'function') {
+          // 主脚本 2.6MB，可能还没下载完：等它就绪再启动，而不是直接失败
+          if (!window.__wbStartTimer) {
+            window.__wbStartTimer = setInterval(function () {
+              if (typeof window.CMS !== 'undefined' && typeof window.CMS.init === 'function') {
+                clearInterval(window.__wbStartTimer);
+                window.__wbStartTimer = null;
+                window.__wbStartCMS();
+              }
+            }, 150);
+          }
+          return;
+        }
+        try {
+          applyToolbarOrder();
+          window.CMS.init();
+          window.__wbCMSStarted = true;
+          window.__wbHtmlDemoReady = true;
+        } catch (e) {
+          console.error('[CMS 启动失败]', e);
+          window.__wbHtmlDemoReady = false;
+        }
+      };
+      window.__wbHtmlComboLoaded = LOADED;
+
+      /* ---------- 撤销/恢复悬浮按钮 ----------
+         Lexical（Sveltia 富文本内核）原生支持 historyUndo / historyRedo，
+         但必须通过 beforeinput 事件触发（合成 KeyboardEvent 不会生效）。
+         这里在正文编辑器上派发这两个 inputType，等价于 Ctrl+Z / Ctrl+Y。 */
+      (function () {
+        var undoBtn = document.getElementById('wb-history-undo');
+        var redoBtn = document.getElementById('wb-history-redo');
+        function findEditor() {
+          var a = document.activeElement;
+          if (a && a.matches && a.matches('.lexical-root[contenteditable="true"]')) return a;
+          var list = document.querySelectorAll('.lexical-root[contenteditable="true"]');
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].getClientRects && list[i].getClientRects().length) return list[i];
+          }
+          return null;
+        }
+        function fire(type) {
+          var ed = findEditor();
+          if (!ed) { console.warn('[撤销/恢复] 未找到正文编辑器，请先点一下正文'); return false; }
+          try { ed.focus({ preventScroll: true }); } catch (e) { try { ed.focus(); } catch (e2) {} }
+          var ev;
+          try {
+            ev = new InputEvent('beforeinput', {
+              inputType: type, bubbles: true, cancelable: true, composed: true, data: null
+            });
+          } catch (e) {
+            ev = document.createEvent('Event');
+            ev.initEvent('beforeinput', true, true);
+            try { Object.defineProperty(ev, 'inputType', { value: type }); } catch (e2) {}
+          }
+          return ed.dispatchEvent(ev);
+        }
+        if (undoBtn) {
+          undoBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+          undoBtn.addEventListener('click', function () { fire('historyUndo'); });
+        }
+        if (redoBtn) {
+          redoBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+          redoBtn.addEventListener('click', function () { fire('historyRedo'); });
+        }
+        window.__wbFireHistory = fire; // 便于自动化验证
+        window.__wbHistoryReady = true;
+      })();
+    })();
+  </script>
+
+  <!-- v29：文章内跳转目录 —— 可勾选的正文标题面板（独立脚本，不碰图片预览逻辑） -->
+  <script>
+  (function () {
+    'use strict';
+    window.__WB_JUMP_PICKER_V = 'v30';
+
+    function headingId(text) {
+      return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    }
+    // 与 buildJump 一致的过滤：只认 Lexical 正文里的真 h1-h6
+    function isBodyHeading(h) {
+      if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
+      if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+      // v29：组件字段标签在 Lexical 原子节点里，不是正文标题
+      if (h.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-img],[data-wb-video],[data-wb-jump],[data-wb-2col],[data-wb-tl],[data-wb-quote2],[data-wb-prog],[data-wb-table],[data-wb-combo],[class*="wb-field"],.wb-pick')) return false;
+      var t = (h.textContent || '').trim();
+      if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
+      return true;
+    }
+    // v30：同样识别「整段加粗居中」的视觉标题（用户常用它当标题，不用 H 样式）
+    function isVisualTitle(p) {
+      if (!p || !/^P$/i.test(p.tagName || '')) return false;
+      if (p.closest('[data-component-name],[contenteditable="false"],[data-lexical-decorator],[data-wb-jump]')) return false;
+      var txt = (p.textContent || '').trim();
+      if (!txt || txt.length > 40) return false;
+      var kids = [];
+      for (var c = 0; c < p.childNodes.length; c++) {
+        var n = p.childNodes[c];
+        if (n.nodeType === 3) { if ((n.nodeValue || '').trim()) return false; continue; }
+        if (n.nodeType === 1) kids.push(n);
+      }
+      if (kids.length !== 1 || !/^(STRONG|B)$/i.test(kids[0].tagName || '')) return false;
+      if (kids[0].querySelector('span')) return false;
+      if (/设置文字颜色|设置文字大小|强调这段文字/.test(txt)) return false;
+      return true;
+    }
+    function scanHeadings() {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return [];
+      var out = [], seen = {};
+      var nodes = ed.querySelectorAll('h1,h2,h3,h4,h5,h6,p');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i], t = '';
+        if (/^H[1-6]$/i.test(n.tagName || '')) {
+          if (!isBodyHeading(n)) continue;
+          t = (n.textContent || '').trim();
+        } else if (isVisualTitle(n)) {
+          t = (n.textContent || '').trim();
+        }
+        if (!t || seen[t]) continue;
+        seen[t] = 1; out.push(t);
+      }
+      return out;
+    }
+
+    // v29：严格定位「跳转项」输入框 —— 只在正文编辑器里的跳转组件内找。
+    // 旧版在整个页面找「跳转项」文案再往上摸 7 层 textarea，会摸到「摘要」
+    // 字段（widget:text 也是 textarea），把目录内容写进摘要，正文却没变化。
+    // 现在要求：必须在 [data-lexical-editor] 里、且属于同一个组件节点。
+    function findItemsField() {
+      var eds = document.querySelectorAll('[data-lexical-editor]');
+      for (var e = 0; e < eds.length; e++) {
+        var ed = eds[e];
+        var nodes = ed.querySelectorAll('label, legend, [class*="label"], [class*="title"], [class*="field"]');
+        for (var i = 0; i < nodes.length; i++) {
+          var t = nodes[i].textContent || '';
+          if (t.indexOf('跳转项') < 0) continue;
+          // 字段标签必须落在组件节点里（Sveltia 用 data-component-name 标记块组件）
+          var comp = nodes[i].closest('[data-component-name]');
+          if (!comp || !ed.contains(comp)) continue;
+          var cand = comp.querySelector('textarea, input[type="text"], input:not([type])');
+          if (cand && ed.contains(cand)) return cand;
+        }
+      }
+      return null;
+    }
+    function setNativeValue(el, val) {
+      var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    // v29：正文里还没有跳转组件时，直接往正文插入一个（而不是写到摘要）。
+    // 走 Lexical 的 paste 事件，带 text/html（匹配 wb-jump-html 组件的 pattern），
+    // 让 Sveltia 识别成真正的组件节点，而不是一段纯文本。
+    function insertJumpComponent(lines) {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return false;
+      var html = '<div data-wb-jump="1" class="wb-jump">';
+      for (var i = 0; i < lines.length; i++) {
+        var parts = String(lines[i]).split(/\s*=>\s*/);
+        var label = (parts[0] || '').trim().replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        var href = (parts[1] || '#').trim().replace(/"/g, '&quot;');
+        if (label) html += '<a href="' + href + '">' + label + '</a>';
+      }
+      html += '</div>';
+      try {
+        var dt = new DataTransfer();
+        dt.setData('text/html', html);
+        dt.setData('text/plain', lines.join('\n'));
+        var ev;
+        try { ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); }
+        catch (e) { ev = document.createEvent('Event'); ev.initEvent('paste', true, true); Object.defineProperty(ev, 'clipboardData', { value: dt }); }
+        ed.dispatchEvent(ev);
+        return true;
+      } catch (e) { return false; }
+    }
+    function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); return true; }
+      } catch (e) {}
+      try {
+        var ta = document.createElement('textarea'); ta.value = txt;
+        ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); document.body.removeChild(ta); return true;
+      } catch (e) { return false; }
+    }
+
+    var panel = null, listBox = null, msgEl = null;
+    function flash(m) { if (msgEl) { msgEl.textContent = m; msgEl.style.opacity = '1'; clearTimeout(flash._t); flash._t = setTimeout(function () { msgEl.style.opacity = '0'; }, 2600); } }
+
+    function render() {
+      if (!listBox) return;
+      var titles = scanHeadings();
+      listBox.innerHTML = '';
+      if (!titles.length) {
+        listBox.innerHTML = '<div style="opacity:.7;padding:8px 4px;font-size:12px">正文里还没读到标题。先在正文用「标题」样式写几个段落，再点刷新。</div>';
+        return;
+      }
+      titles.forEach(function (t) {
+        var row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:flex-start;gap:7px;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.4';
+        row.onmouseover = function () { row.style.background = '#f1f5f9'; };
+        row.onmouseout = function () { row.style.background = ''; };
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = t; cb.checked = true;
+        cb.style.cssText = 'margin-top:2px;accent-color:#4a6cf7';
+        var sp = document.createElement('span');
+        sp.textContent = t;
+        row.appendChild(cb); row.appendChild(sp);
+        listBox.appendChild(row);
+      });
+    }
+    function selectedLines() {
+      var boxes = listBox ? listBox.querySelectorAll('input[type=checkbox]') : [];
+      var lines = [];
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i].checked) lines.push(boxes[i].value + ' => #' + headingId(boxes[i].value));
+      }
+      return lines.join('\n');
+    }
+    function btn(txt, bg, color) {
+      var b = document.createElement('button');
+      b.textContent = txt; b.type = 'button';
+      b.style.cssText = 'flex:1;border:0;border-radius:7px;padding:7px 4px;cursor:pointer;font:inherit;font-size:12px;font-weight:600;background:' + bg + ';color:' + color;
+      return b;
+    }
+
+    function build() {
+      if (document.querySelector('.wb-jump-picker')) return;
+      panel = document.createElement('div');
+      panel.className = 'wb-jump-picker';
+      panel.style.cssText = 'position:fixed;right:14px;bottom:58px;z-index:2147483000;font-family:inherit;font-size:13px;color:#0f172a';
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.textContent = '📑 选标题';
+      toggle.style.cssText = 'border:0;border-radius:20px;padding:9px 15px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#4a6cf7;box-shadow:0 3px 12px rgba(74,108,247,.35)';
+
+      var card = document.createElement('div');
+      card.style.cssText = 'display:none;width:300px;max-height:60vh;margin-bottom:8px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden';
+
+      var head = document.createElement('div');
+      head.style.cssText = 'padding:10px 12px;border-bottom:1px solid #eef2f7;font-weight:700;font-size:13px';
+      head.textContent = '正文标题（勾选生成跳转目录）';
+      card.appendChild(head);
+
+      listBox = document.createElement('div');
+      listBox.style.cssText = 'padding:6px 8px;max-height:38vh;overflow:auto';
+      card.appendChild(listBox);
+
+      var row1 = document.createElement('div');
+      row1.style.cssText = 'display:flex;gap:6px;padding:8px 10px 4px';
+      var refresh = btn('🔄 刷新标题', '#eef2ff', '#3453d4');
+      refresh.onclick = function () { render(); flash('已同步正文最新标题'); };
+      var all = btn('全选', '#f1f5f9', '#334155');
+      all.onclick = function () { setAll(true); };
+      var none = btn('全不选', '#f1f5f9', '#334155');
+      none.onclick = function () { setAll(false); };
+      row1.appendChild(refresh); row1.appendChild(all); row1.appendChild(none);
+      card.appendChild(row1);
+
+      var row2 = document.createElement('div');
+      row2.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px';
+      var apply = btn('填入「跳转项」', '#4a6cf7', '#fff');
+      apply.onclick = function () {
+        var txt = selectedLines();
+        if (!txt) { flash('请先勾选至少一个标题'); return; }
+        var f = findItemsField();
+        if (f) { setNativeValue(f, txt); flash('已填入正文跳转组件的「跳转项」，共 ' + txt.split('\n').length + ' 项，保存后生效'); return; }
+        // 正文里没有跳转组件：直接在正文插入一个，绝不写摘要
+        var lines = txt.split('\n');
+        if (insertJumpComponent(lines)) { flash('已在正文插入跳转目录（' + lines.length + ' 项），保存后生效'); return; }
+        copyText(txt);
+        flash('自动插入失败，已复制：请在正文点「插入 → 跳转目录」，再粘贴到「跳转项」');
+      };
+      var cp = btn('复制结果', '#eef2ff', '#3453d4');
+      cp.onclick = function () { var txt = selectedLines(); if (!txt) { flash('请先勾选标题'); return; } copyText(txt); flash('已复制，可粘贴到「跳转项」'); };
+      row2.appendChild(apply); row2.appendChild(cp);
+      card.appendChild(row2);
+
+      msgEl = document.createElement('div');
+      msgEl.style.cssText = 'padding:0 10px 9px;font-size:12px;color:#0f766e;opacity:0;transition:opacity .2s';
+      card.appendChild(msgEl);
+
+      toggle.onclick = function () {
+        var open = card.style.display !== 'none';
+        card.style.display = open ? 'none' : 'block';
+        if (!open) render();
+      };
+
+      var wrap = document.createElement('div');
+      wrap.appendChild(card); wrap.appendChild(toggle);
+      panel.appendChild(wrap);
+      document.body.appendChild(panel);
+    }
+    function setAll(v) {
+      if (!listBox) return;
+      var boxes = listBox.querySelectorAll('input[type=checkbox]');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = v;
+    }
+
+    function init() {
+      build();
+      // 编辑器是异步挂载的，标题初次扫描延迟一点
+      setTimeout(function () { if (listBox && !listBox.children.length) render(); }, 1500);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
+  </script>
+
+  <!-- v32：「🔗 选文章」面板 —— 勾选站内文章，一键填入/插入站内链接（列表在线拉取最新，不硬编码） -->
+  <script>
+  (function () {
+    'use strict';
+    window.__WB_LINK_PICKER_V = 'v33';
+
+    var panel = null, listBox = null, msgEl = null, posts = [];
+
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+    function flash(m) {
+      if (!msgEl) return;
+      msgEl.textContent = m; msgEl.style.opacity = '1';
+      clearTimeout(flash._t); flash._t = setTimeout(function () { msgEl.style.opacity = '0'; }, 3000);
+    }
+    function btn(txt, bg, color) {
+      var b = document.createElement('button');
+      b.textContent = txt; b.type = 'button';
+      b.style.cssText = 'flex:1;border:0;border-radius:7px;padding:7px 4px;cursor:pointer;font:inherit;font-size:12px;font-weight:600;background:' + bg + ';color:' + color;
+      return b;
+    }
+
+    // 初始列表：构建时注入的；再尝试在线拉取最新的（不影响写作）
+    function seed() {
+      posts = (window.__WB_POSTS__ || []).slice();
+    }
+    // 从 GitHub 拉文章列表。v33 修复：目录 API 不返回文件内容（content 为空），
+    // 旧版 title 永远解析失败 →「一点闲言碎语」显示成文件名「thoughts」，地址也错。
+    // 现改为：目录 API 只取文件名，再逐篇用单文件 API 拉内容（目录列表已证明 api.github.com
+    // 在用户环境可用；raw.githubusercontent 在国内常被墙，不用它），
+    // 解析 front-matter 的 permalink（真实地址）和 title（显示名）。
+    function fetchLatest(cb) {
+      var base = 'https://api.github.com/repos/v-jinci/v-jinci.github.io/contents/source/_posts';
+      fetch(base + '?ref=hexo-src', { cache: 'no-store' })
+        .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+        .then(function (arr) {
+          var files = [];
+          (arr || []).forEach(function (f) {
+            if (/\.md$/i.test(f.name || '') && /^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i.test(f.name)) files.push(f.name);
+          });
+          if (!files.length) { cb(false, 0); return; }
+          function parseOne(name, txt) {
+            var m = name.match(/^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i);
+            var title = '', perm = '';
+            var head = String(txt || '').split(/^---\s*$/m)[1] || '';
+            var tm = head.match(/^\s*title\s*:\s*["']?([^\n"']+)["']?\s*$/m);
+            if (tm) title = tm[1].trim();
+            var pm = head.match(/^\s*permalink\s*:\s*["']?([^\n"']+)["']?\s*$/m);
+            if (pm) perm = pm[1].trim().replace(/\/+$/, '');
+            var url = (perm || ('/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + (title || m[4]))).replace(/\/+$/, '');
+            return { label: title || m[4], value: url + '/' };
+          }
+          var jobs = files.map(function (name) {
+            return fetch(base + '/' + encodeURIComponent(name) + '?ref=hexo-src', { cache: 'no-store' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (j) {
+                var txt = '';
+                try { txt = decodeURIComponent(escape(atob(String((j && j.content) || '').replace(/\s/g, '')))); } catch (e) {}
+                return parseOne(name, txt);
+              })
+              .catch(function () { return null; });
+          });
+          return Promise.all(jobs).then(function (list) {
+            var out = list.filter(Boolean);
+            if (out.length) { posts = out; cb(true, out.length); }
+            else cb(false, 0);
+          });
+        })
+        .catch(function () { cb(false, 0); });
+    }
+
+    function selected() {
+      var boxes = listBox ? listBox.querySelectorAll('input[type=checkbox]') : [], out = [];
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i].checked) out.push({ label: boxes[i].getAttribute('data-label'), value: boxes[i].value });
+      }
+      return out;
+    }
+    function render() {
+      if (!listBox) return;
+      listBox.innerHTML = '';
+      if (!posts.length) {
+        listBox.innerHTML = '<div style="opacity:.7;padding:8px 4px;font-size:12px">没读到文章列表，点「刷新文章」重试。</div>';
+        return;
+      }
+      posts.forEach(function (p) {
+        var row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:flex-start;gap:7px;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.4';
+        row.onmouseover = function () { row.style.background = '#f1f5f9'; };
+        row.onmouseout = function () { row.style.background = ''; };
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = p.value; cb.checked = false;
+        cb.setAttribute('data-label', p.label);
+        cb.style.cssText = 'margin-top:2px;accent-color:#0ea5e9';
+        var sp = document.createElement('span');
+        sp.textContent = p.label;
+        row.appendChild(cb); row.appendChild(sp);
+        listBox.appendChild(row);
+      });
+    }
+    function setAll(v) {
+      if (!listBox) return;
+      var boxes = listBox.querySelectorAll('input[type=checkbox]');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = v;
+    }
+    // 往正文插入站内链接（postlink 组件），写作时可见、前台会被 stripWritingAids 剥掉。
+    // v32：包一层 <div data-wb-postlink>，可一次插多条，和新版组件结构一致
+    function insertLinks(sel) {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return false;
+      var html = '<div data-wb-postlink="1" class="wb-postlink">';
+      sel.forEach(function (p) {
+        html += '<a href="' + esc(p.value) + '" target="_blank" rel="noopener">' + esc(p.label) + '</a>';
+      });
+      html += '</div>';
+      try {
+        var dt = new DataTransfer();
+        dt.setData('text/html', html);
+        dt.setData('text/plain', sel.map(function (p) { return p.label; }).join('\n'));
+        var ev;
+        try { ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt }); }
+        catch (e) { ev = document.createEvent('Event'); ev.initEvent('paste', true, true); Object.defineProperty(ev, 'clipboardData', { value: dt }); }
+        ed.dispatchEvent(ev);
+        return true;
+      } catch (e) { return false; }
+    }
+    // v32：严格定位正文编辑器里站内链接组件的「链接项」输入框（只在组件节点内找，不碰摘要等字段）
+    function findLinksField() {
+      var eds = document.querySelectorAll('[data-lexical-editor]');
+      for (var e = 0; e < eds.length; e++) {
+        var ed = eds[e];
+        var nodes = ed.querySelectorAll('label, legend, [class*="label"], [class*="title"], [class*="field"]');
+        for (var i = 0; i < nodes.length; i++) {
+          var t = nodes[i].textContent || '';
+          if (t.indexOf('链接项') < 0) continue;
+          var comp = nodes[i].closest('[data-component-name]');
+          if (!comp || !ed.contains(comp)) continue;
+          var cand = comp.querySelector('textarea, input[type="text"], input:not([type])');
+          if (cand && ed.contains(cand)) return cand;
+        }
+      }
+      return null;
+    }
+    function setNativeValue(el2, val) {
+      var proto = el2.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el2, val);
+      el2.dispatchEvent(new Event('input', { bubbles: true }));
+      el2.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); return true; }
+      } catch (e) {}
+      try {
+        var ta = document.createElement('textarea'); ta.value = txt;
+        ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); document.body.removeChild(ta); return true;
+      } catch (e) { return false; }
+    }
+
+    function build() {
+      if (document.querySelector('.wb-link-picker')) return;
+      panel = document.createElement('div');
+      panel.className = 'wb-link-picker';
+      panel.style.cssText = 'position:fixed;right:14px;bottom:110px;z-index:2147483000;font-family:inherit;font-size:13px;color:#0f172a';
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.textContent = '🔗 选文章';
+      toggle.style.cssText = 'border:0;border-radius:20px;padding:9px 15px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#0ea5e9;box-shadow:0 3px 12px rgba(14,165,233,.35)';
+
+      var card = document.createElement('div');
+      card.style.cssText = 'display:none;width:300px;max-height:60vh;margin-bottom:8px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden';
+      var head = document.createElement('div');
+      head.style.cssText = 'padding:10px 12px;border-bottom:1px solid #eef2f7;font-weight:700;font-size:13px';
+      head.textContent = '站内文章（勾选生成链接）';
+      card.appendChild(head);
+
+      listBox = document.createElement('div');
+      listBox.style.cssText = 'padding:6px 8px;max-height:38vh;overflow:auto';
+      card.appendChild(listBox);
+
+      var row1 = document.createElement('div');
+      row1.style.cssText = 'display:flex;gap:6px;padding:8px 10px 4px';
+      var refresh = btn('🔄 刷新文章', '#e0f2fe', '#0369a1');
+      refresh.onclick = function () {
+        refresh.textContent = '拉取中…';
+        fetchLatest(function (ok, n) {
+          refresh.textContent = '🔄 刷新文章';
+          if (ok) { render(); flash('已同步最新 ' + n + ' 篇文章'); }
+          else flash('拉取失败，仍用本地列表');
+        });
+      };
+      var all = btn('全选', '#f1f5f9', '#334155'); all.onclick = function () { setAll(true); };
+      var none = btn('全不选', '#f1f5f9', '#334155'); none.onclick = function () { setAll(false); };
+      row1.appendChild(refresh); row1.appendChild(all); row1.appendChild(none);
+      card.appendChild(row1);
+
+      var row2 = document.createElement('div');
+      row2.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px';
+      var apply = btn('填入「链接项」', '#0ea5e9', '#fff');
+      apply.onclick = function () {
+        var sel = selected();
+        if (!sel.length) { flash('请先勾选至少一篇文章'); return; }
+        var txt = sel.map(function (p) { return p.label + ' => ' + p.value; }).join('\n');
+        // 优先填进正文里已有的站内链接组件（和「选标题→跳转项」同机制）；没有才直接插入正文
+        var f = findLinksField();
+        if (f) { setNativeValue(f, txt); flash('已填入站内链接组件的「链接项」，共 ' + sel.length + ' 条，保存后生效'); return; }
+        if (insertLinks(sel)) { flash('已在正文插入站内链接（' + sel.length + ' 条），保存后生效'); return; }
+        copyText(txt);
+        flash('自动填入失败，已复制：请在正文插入「站内文章链接」组件后粘贴到「链接项」');
+      };
+      var cp = btn('复制结果', '#e0f2fe', '#0369a1');
+      cp.onclick = function () {
+        var sel = selected();
+        if (!sel.length) { flash('请先勾选文章'); return; }
+        var txt = sel.map(function (p) { return p.label + ' => ' + p.value; }).join('\n');
+        copyText(txt); flash('已复制「显示文字 => 地址」多行文本');
+      };
+      row2.appendChild(apply); row2.appendChild(cp);
+      card.appendChild(row2);
+
+      msgEl = document.createElement('div');
+      msgEl.style.cssText = 'padding:0 10px 9px;font-size:12px;color:#0f766e;opacity:0;transition:opacity .2s';
+      card.appendChild(msgEl);
+
+      toggle.onclick = function () {
+        var open = card.style.display !== 'none';
+        card.style.display = open ? 'none' : 'block';
+        if (!open) render();
+      };
+
+      var wrap = document.createElement('div');
+      wrap.appendChild(card); wrap.appendChild(toggle);
+      panel.appendChild(wrap);
+      document.body.appendChild(panel);
+    }
+
+    function init() {
+      seed();
+      build();
+      // 编辑器异步挂载，稍等再拉一次最新列表
+      setTimeout(function () {
+        fetchLatest(function (ok) { if (ok) render(); });
+      }, 1200);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
+  </script>
+
+  <!-- 网站访问密码门：验证通过后才调用 __wbStartCMS 启动写作后台 -->
+  <script>
+    (function () {
+      var hash = String(window.__WB_ADMIN_HASH__ || '').toLowerCase();
+      var gate = document.getElementById('wb-admin-gate');
+      // 提前声明，避免「无密码直接放行」时 unlock() 里 PREFIX 还是 undefined 导致锁定按钮不出现
+      var PREFIX = hash.slice(0, 12);
+      var KEY = 'wb_admin_unlock_' + PREFIX;
+      var SAVE = 'wb_admin_pw_' + PREFIX;
+
+      function unlock() {
+        if (gate && gate.parentNode) gate.parentNode.removeChild(gate);
+        // 已放行：右下角留一个「锁定后台」按钮，点它清掉记住的密码并刷新，回到输密码状态
+        if (PREFIX) showLockBtn();
+        // CMS 脚本（2.6MB）可能还没加载完，__wbStartCMS 尚未定义，
+        // 这里轮询等它就绪，避免空密码时被跳过导致后台起不来。
+        var tries = 0;
+        var timer = setInterval(function () {
+          if (typeof window.__wbStartCMS === 'function') {
+            clearInterval(timer);
+            window.__wbStartCMS();
+          } else if (++tries > 120) {
+            clearInterval(timer); // 超时 12 秒，交给页面自带的报错提示处理
+          }
+        }, 100);
+      }
+
+      // 解锁后右下角的「锁定后台」按钮：清掉记住的密码并刷新，回到未输入状态
+      function showLockBtn() {
+        if (document.getElementById('wb-lock-float')) return;
+        var b = document.createElement('button');
+        b.id = 'wb-lock-float';
+        b.className = 'wb-lock-float';
+        b.type = 'button';
+        b.textContent = '🔒 锁定后台';
+        b.title = '清除记住的密码，回到输密码状态';
+        b.onclick = function () {
+          try {
+            localStorage.removeItem(SAVE);
+            localStorage.removeItem(KEY);
+            sessionStorage.removeItem(KEY);
+          } catch (e) {}
+          location.reload();
+        };
+        (document.body || document.documentElement).appendChild(b);
+      }
+
+      // 没设密码：直接放行
+      if (!hash) { unlock(); return; }
+
+      // 本次会话已解锁，或之前勾了「记住密码」且验证通过：直接放行
+      try {
+        if (sessionStorage.getItem(KEY) === '1' || localStorage.getItem(KEY) === '1') { unlock(); return; }
+      } catch (e) {}
+
+      // 需要密码：显示门
+      if (gate) gate.style.display = 'flex';
+      var form = document.getElementById('wb-gate-form');
+      var input = document.getElementById('wb-gate-pw');
+      var msg = document.getElementById('wb-gate-msg');
+      var btn = document.getElementById('wb-gate-go');
+      var remember = document.getElementById('wb-gate-remember');
+      if (!form) return;
+
+      // 之前勾过「记住密码」：把密码带回来，并自动勾上
+      try {
+        var saved = localStorage.getItem(SAVE);
+        if (saved && remember) { input.value = saved; remember.checked = true; }
+      } catch (e) {}
+
+      function hex(buf) {
+        var a = new Uint8Array(buf), s = '';
+        for (var i = 0; i < a.length; i++) s += ('0' + a[i].toString(16)).slice(-2);
+        return s;
+      }
+      form.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var val = input.value;
+        if (!val) { msg.textContent = '请输入密码'; return; }
+        if (!(window.crypto && crypto.subtle)) { msg.textContent = '浏览器太旧，换一个再试'; return; }
+        btn.disabled = true; msg.textContent = '校验中…';
+        crypto.subtle.digest('SHA-256', new TextEncoder().encode(val)).then(function (buf) {
+          if (hex(buf) === hash) {
+            try {
+              if (remember && remember.checked) {
+                localStorage.setItem(KEY, '1');
+                localStorage.setItem(SAVE, val);
+              } else {
+                sessionStorage.setItem(KEY, '1');
+                localStorage.removeItem(KEY);
+                localStorage.removeItem(SAVE);
+              }
+            } catch (e) {}
+            msg.textContent = '';
+            unlock();
+          } else {
+            msg.textContent = '密码不对，再试一次';
+            input.value = ''; input.focus(); btn.disabled = false;
+          }
+        }).catch(function () { msg.textContent = '校验出错，刷新页面重试'; btn.disabled = false; });
+      });
+      if (input) input.focus();
+    })();
+  </script>
+
+
+
+  <script>
+    setTimeout(function () {
+      // 用真实的启动标记判断，不再靠猜 DOM class（会误报"界面没起来"）
+      if (window.__wbCMSStarted) return;
+      var tip = document.getElementById('fallback');
+      if (tip) {
+        var h = tip.querySelector('h1');
+        var sub = tip.querySelector('.wb-load-sub');
+        if (h) h.textContent = '脚本已加载，但界面没起来';
+        if (sub) sub.innerHTML =
+          '多半是配置写错了，按 F12 看控制台红色报错，或者把报错发我。';
+      }
+    }, 15000);
+  </script>
+</body>
+</html>
