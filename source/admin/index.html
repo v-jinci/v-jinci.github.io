@@ -682,7 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
-      window.__WB_COMPONENTS_V = 'v37'; // 组件注册脚本标记（v37=链接卡片注入挑选按钮）
+      window.__WB_COMPONENTS_V = 'v38'; // 组件注册脚本标记（v38=跳转目录同款样式挑选+颜色改胶囊底色）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1007,11 +1007,12 @@
         }
         function findLink(ev) {
           // composedPath 能拿到 shadow DOM 里的真实节点；退化用 target.closest
+          // v38：跳转目录和站内链接两种胶囊都支持
           var path = ev.composedPath ? ev.composedPath() : [];
           for (var i = 0; i < path.length; i++) {
             var t = path[i];
             if (t && t.closest) {
-              var l = t.closest('[data-wb-postlink]');
+              var l = t.closest('[data-wb-postlink],[data-wb-jump]');
               if (l) return l;
             }
           }
@@ -1021,10 +1022,12 @@
           return function (ev) {
             var link = findLink(ev);
             if (!link) return;
-            var card = link.closest('[data-component-name="x-wb-postlink-html"]');
+            // 按点的是哪种胶囊，找对应组件的字段卡片
+            var cname = link.hasAttribute('data-wb-jump') ? 'x-wb-jump-html' : 'x-wb-postlink-html';
+            var card = link.closest('[data-component-name="' + cname + '"]');
             if (!card && doc !== document) {
-              // 预览 iframe 里没有字段卡片：取主文档里的链接组件卡片（多个时取第一个）
-              var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"]');
+              // 预览 iframe 里没有字段卡片：取主文档里对应组件的卡片（多个时取第一个）
+              var cards = document.querySelectorAll('[data-component-name="' + cname + '"]');
               card = cards.length ? cards[0] : null;
             }
             if (!card) return;
@@ -1032,17 +1035,17 @@
             openPicker(card);
           };
         }
-        // 弹面板并把结果写回卡片字段（预览点击和卡片按钮共用）
+        // 弹面板并把结果写回卡片字段（预览点击和卡片按钮共用；跳转/链接两种卡片字段名一致）
         function openPicker(card) {
           var cur = {
-            color: (cardField(card, '链接颜色') || {}).value || '',
+            color: (cardField(card, '链接底色') || {}).value || '',
             size: (cardField(card, '字号') || {}).value || '',
             deco: (cardField(card, '下划线') || {}).value || ''
           };
           pickLinkStyle(cur).then(function (r) {
             if (!r) return;
             var v = r.clear ? { color: '', size: '', deco: '' } : r;
-            setFieldVal(cardField(card, '链接颜色'), v.color);
+            setFieldVal(cardField(card, '链接底色'), v.color);
             setFieldVal(cardField(card, '字号'), v.size);
             setFieldVal(cardField(card, '下划线'), v.deco);
           });
@@ -1063,7 +1066,8 @@
           list.insertBefore(btn, list.firstChild);
         }
         function injectAll() {
-          var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"]');
+          // v38：跳转目录和站内链接两种卡片都注入按钮
+          var cards = document.querySelectorAll('[data-component-name="x-wb-postlink-html"],[data-component-name="x-wb-jump-html"]');
           for (var i = 0; i < cards.length; i++) injectCardButton(cards[i]);
         }
         if (window.MutationObserver) {
@@ -1074,7 +1078,7 @@
         // 兜底 1：编辑器里的链接物理上不接收点击（绝无跳转可能），点击落到外层 div 仍触发面板
         var css = document.createElement('style');
         css.id = 'wb-postlink-noclick';
-        css.textContent = '[data-lexical-editor] [data-wb-postlink] a{pointer-events:none!important}';
+        css.textContent = '[data-lexical-editor] [data-wb-postlink] a,[data-lexical-editor] [data-wb-jump] a{pointer-events:none!important}';
         document.head.appendChild(css);
         // 兜底 2：预览 iframe 注入同样的 CSS + 点击监听
         function hookFrame(f) {
@@ -1084,7 +1088,7 @@
           try {
             var st = d.createElement('style');
             st.id = 'wb-postlink-noclick';
-            st.textContent = '[data-wb-postlink] a{pointer-events:none!important}';
+            st.textContent = '[data-wb-postlink] a,[data-wb-jump] a{pointer-events:none!important}';
             d.head.appendChild(st);
             d.addEventListener('click', makeHandler(d), true);
           } catch (e) {}
@@ -1842,10 +1846,26 @@
             id: 'wb-jump-html', label: '🔖 文章内跳转目录（锚点按钮）', icon: 'bookmark',
             pattern: /<div[^>]*data-wb-jump[^>]*>[\s\S]*?<\/div>/,
             fields: [
-              { name: 'items', label: '跳转项：留空或填 AUTO＝自动列出正文所有标题（推荐）；也可用下方「📑 选标题」面板勾选，或每行「显示名 => #锚点」', widget: 'text', default: '' }
+              { name: 'items', label: '跳转项：留空或填 AUTO＝自动列出正文所有标题（推荐）；也可用下方「📑 选标题」面板勾选，或每行「显示名 => #锚点」', widget: 'text', default: '' },
+              { name: 'color', label: '链接底色（点预览里的按钮或卡片按钮可挑选；也可手填 #ff6600，文字保持白色）', widget: 'string', required: false },
+              { name: 'size', label: '字号（点预览里的按钮或卡片按钮可挑选；也可手填 16px）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线（点预览里的按钮或卡片按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
             ],
             toBlock: function (d) { return buildJump(d).outerHTML; },
-            fromBlock: function (m) { return htmlToData(m, 'div'); },
+            // v38：回读 items + 底色/字号/下划线（第一个 a 的内联 style）
+            fromBlock: function (m) {
+              var str = m && (m[0] || String(m));
+              var tmp = document.createElement('div');
+              tmp.innerHTML = str;
+              var n = tmp.firstElementChild;
+              var links = n ? n.querySelectorAll('a') : [];
+              var lines = [];
+              for (var i = 0; i < links.length; i++) {
+                lines.push(links[i].textContent + ' => ' + (links[i].getAttribute('href') || ''));
+              }
+              var f = styleToFields(links.length ? links[0].getAttribute('style') : '');
+              return { items: lines.join('\n'), color: f.color, size: f.size, deco: f.deco };
+            },
             toPreview: function (d) { return buildJump(d).outerHTML; },
             htmlSelector: 'div[data-wb-jump]',
             fromBlockHTML: function (n) {
@@ -1854,7 +1874,8 @@
               for (var i = 0; i < links.length; i++) {
                 lines.push(links[i].textContent + ' => ' + (links[i].getAttribute('href') || ''));
               }
-              return { items: lines.join('\n') };
+              var f = styleToFields(links.length ? links[0].getAttribute('style') : '');
+              return { items: lines.join('\n'), color: f.color, size: f.size, deco: f.deco };
             },
             toBlockHTML: function (d) { return buildJump(d); }
           });
@@ -2007,9 +2028,9 @@
             pattern: /<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>|<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/,
             fields: [
               { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' },
-              { name: 'color', label: '链接颜色（点预览里的链接按钮可挑选；也可手填 #ff6600）', widget: 'string', required: false },
-              { name: 'size', label: '字号（点预览里的链接按钮可挑选；也可手填 16px）', widget: 'string', required: false },
-              { name: 'deco', label: '下划线（点预览里的链接按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
+              { name: 'color', label: '链接底色（点预览里的按钮或卡片按钮可挑选；也可手填 #ff6600，文字保持白色）', widget: 'string', required: false },
+              { name: 'size', label: '字号（点预览里的按钮或卡片按钮可挑选；也可手填 16px）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线（点预览里的按钮或卡片按钮可挑选）', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
             ],
             toBlock: function (d) { return buildPostLink(d).outerHTML; },
             fromBlock: function (m) { return postLinkFromHtml(m); },
@@ -2417,14 +2438,36 @@
         } else {
           lines = items.split(/\r?\n/);
         }
+        // v38：和站内链接一样支持 底色/字号/下划线（颜色改胶囊背景，文字保持白色）
+        var st = '';
+        var color = String(d.color || '').trim();
+        var size = String(d.size || '').trim();
+        var deco = d.deco === 'u' ? 'underline' : (d.deco === 'n' ? 'none' : '');
+        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'background:' + color + ';color:#fff;';
+        if (size && /^\d{1,4}(?:\.\d+)?(?:px|em|rem|%)$/.test(size)) st += 'font-size:' + size + ';';
+        if (deco) st += 'text-decoration:' + deco + ';';
         lines.forEach(function (line) {
           var parts = line.split(/\s*=>\s*/);
           var label = parts[0].trim(); if (!label) return;
           var href = (parts[1] || '#' + wbHeadingId(label)).trim();
-          e.appendChild(el('a', { 'href': href }, esc(label)));
+          var attrs = { 'href': href };
+          if (st) attrs['style'] = st;
+          e.appendChild(el('a', attrs, esc(label)));
         });
         if (!e.children.length) e.appendChild(el('a', { 'href': '#' }, '示例'));
         return e;
+      }
+      // v38：从内联 style 反读 底色/字号/下划线（回填组件字段用）
+      function styleToFields(st) {
+        st = String(st || '');
+        var out = { color: '', size: '', deco: '' };
+        var m = st.match(/background(?:-color)?\s*:\s*([^;]+)/i);
+        if (m) out.color = m[1].trim();
+        m = st.match(/font-size\s*:\s*([^;]+)/i);
+        if (m) out.size = m[1].trim();
+        if (/text-decoration\s*:[^;]*underline/i.test(st)) out.deco = 'u';
+        else if (/text-decoration\s*:[^;]*none/i.test(st)) out.deco = 'n';
+        return out;
       }
       function buildTl(d) {
         d = d || {};
@@ -2505,12 +2548,12 @@
       function buildPostLink(d) {
         d = d || {};
         var e = el('div', { 'data-wb-postlink': '1', 'class': 'wb-postlink' });
-        // v34：自定义 颜色/字号/下划线（内联 style，和彩色文字同一机制，预览可实时生效）
+        // v38：颜色改胶囊底色（背景填充），文字保持白色；下划线/字号不变
         var st = '';
         var color = String(d.color || '').trim();
         var size = String(d.size || '').trim();
         var deco = d.deco === 'u' ? 'underline' : (d.deco === 'n' ? 'none' : '');
-        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'color:' + color + ';';
+        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'background:' + color + ';color:#fff;';
         if (size && /^\d{1,4}(?:\.\d+)?(?:px|em|rem|%)$/.test(size)) st += 'font-size:' + size + ';';
         if (deco) st += 'text-decoration:' + deco + ';';
         var added = 0;
@@ -2551,7 +2594,8 @@
         o.items = lines.join('\n');
         var first = links[0];
         if (first) {
-          o.color = styleVal(first, 'color') || '';
+          // v38：颜色现在写在胶囊背景上
+          o.color = styleVal(first, 'background-color') || styleVal(first, 'background') || '';
           o.size = styleVal(first, 'font-size') || '';
           var td = styleVal(first, 'text-decoration') || '';
           o.deco = /underline/i.test(td) ? 'u' : (/none/i.test(td) ? 'n' : '');
