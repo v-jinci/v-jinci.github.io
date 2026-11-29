@@ -1596,7 +1596,7 @@
             id: 'wb-jump-html', label: '🔖 文章内跳转目录（锚点按钮）', icon: 'bookmark',
             pattern: /<div[^>]*data-wb-jump[^>]*>[\s\S]*?<\/div>/,
             fields: [
-              { name: 'items', label: '跳转项：留空或填 AUTO＝自动把正文所有标题列成按钮（推荐）；也可手动每行「显示名 => #锚点」', widget: 'string', default: '' }
+              { name: 'items', label: '跳转项：留空或填 AUTO＝自动列出正文所有标题（推荐）；也可用下方「📑 选标题」面板勾选，或每行「显示名 => #锚点」', widget: 'text', default: '' }
             ],
             toBlock: function (d) { return buildJump(d).outerHTML; },
             fromBlock: function (m) { return htmlToData(m, 'div'); },
@@ -2097,6 +2097,17 @@
         return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
       }
       // 从正文编辑器读取所有标题，供跳转目录自动选题
+      // v28：只认 Lexical 正文里真正的 h1-h6，排除浮层/弹窗/面板里的说明性 h 标签
+      //（曾把 .wb-pick 浮层的「🎯 强调这段文字」等 h3 当成正文标题抓进来）
+      function wbIsBodyHeading(h) {
+        if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
+        // 浮层、弹窗、字段面板、工具提示里的 h 一律不算正文标题
+        if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+        // 已知的工具浮层标题文案，直接排除
+        var t = (h.textContent || '').trim();
+        if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
+        return true;
+      }
       function wbCollectHeadings() {
         var ed = wbSel.editor && wbSel.editor.isConnected ? wbSel.editor
           : document.querySelector('[data-lexical-editor]');
@@ -2104,6 +2115,7 @@
         var out = [], seen = {};
         var hs = ed.querySelectorAll('h1,h2,h3,h4,h5,h6');
         for (var i = 0; i < hs.length; i++) {
+          if (!wbIsBodyHeading(hs[i])) continue;
           var txt = (hs[i].textContent || '').trim();
           if (!txt || seen[txt]) continue;
           seen[txt] = 1;
@@ -2338,6 +2350,190 @@
         window.__wbHistoryReady = true;
       })();
     })();
+  </script>
+
+  <!-- v28：文章内跳转目录 —— 可勾选的正文标题面板（独立脚本，不碰图片预览逻辑） -->
+  <script>
+  (function () {
+    'use strict';
+    window.__WB_JUMP_PICKER_V = 'v28';
+
+    function headingId(text) {
+      return 'wb-h-' + String(text || '').replace(/[^\w\u4e00-\u9fa5-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    }
+    // 与 buildJump 一致的过滤：只认 Lexical 正文里的真 h1-h6
+    function isBodyHeading(h) {
+      if (!h || !/^H[1-6]$/i.test(h.tagName || '')) return false;
+      if (h.closest('.wb-pick-ov,.wb-pick-card,.sui.modal,[role="dialog"],[data-wb-panel],.wb-jump-picker,[data-lexical-editor] label')) return false;
+      var t = (h.textContent || '').trim();
+      if (/设置文字颜色|设置文字大小|强调这段文字|这是写作后台|写作后台正在加载/.test(t)) return false;
+      return true;
+    }
+    function scanHeadings() {
+      var ed = document.querySelector('[data-lexical-editor]');
+      if (!ed) return [];
+      var out = [], seen = {}, hs = ed.querySelectorAll('h1,h2,h3,h4,h5,h6');
+      for (var i = 0; i < hs.length; i++) {
+        if (!isBodyHeading(hs[i])) continue;
+        var t = (hs[i].textContent || '').trim();
+        if (!t || seen[t]) continue;
+        seen[t] = 1; out.push(t);
+      }
+      return out;
+    }
+
+    // 找到「跳转项」字段的输入框（widget:text → textarea）
+    function findItemsField() {
+      var nodes = document.querySelectorAll('label, legend, [class*="label"], [class*="title"]');
+      var anchor = null;
+      for (var i = 0; i < nodes.length; i++) {
+        var t = nodes[i].textContent || '';
+        if (t.indexOf('跳转项') >= 0 && nodes[i].children.length <= 4) { anchor = nodes[i]; break; }
+      }
+      if (!anchor) return null;
+      var p = anchor;
+      for (var k = 0; k < 7 && p; k++) {
+        var cand = p.querySelector('textarea');
+        if (cand) return cand;
+        p = p.parentElement;
+      }
+      return null;
+    }
+    function setNativeValue(el, val) {
+      var proto = el.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      var setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el, val);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function copyText(txt) {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt); return true; }
+      } catch (e) {}
+      try {
+        var ta = document.createElement('textarea'); ta.value = txt;
+        ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta);
+        ta.select(); document.execCommand('copy'); document.body.removeChild(ta); return true;
+      } catch (e) { return false; }
+    }
+
+    var panel = null, listBox = null, msgEl = null;
+    function flash(m) { if (msgEl) { msgEl.textContent = m; msgEl.style.opacity = '1'; clearTimeout(flash._t); flash._t = setTimeout(function () { msgEl.style.opacity = '0'; }, 2600); } }
+
+    function render() {
+      if (!listBox) return;
+      var titles = scanHeadings();
+      listBox.innerHTML = '';
+      if (!titles.length) {
+        listBox.innerHTML = '<div style="opacity:.7;padding:8px 4px;font-size:12px">正文里还没读到标题。先在正文用「标题」样式写几个段落，再点刷新。</div>';
+        return;
+      }
+      titles.forEach(function (t) {
+        var row = document.createElement('label');
+        row.style.cssText = 'display:flex;align-items:flex-start;gap:7px;padding:5px 4px;border-radius:6px;cursor:pointer;font-size:13px;line-height:1.4';
+        row.onmouseover = function () { row.style.background = '#f1f5f9'; };
+        row.onmouseout = function () { row.style.background = ''; };
+        var cb = document.createElement('input');
+        cb.type = 'checkbox'; cb.value = t; cb.checked = true;
+        cb.style.cssText = 'margin-top:2px;accent-color:#4a6cf7';
+        var sp = document.createElement('span');
+        sp.textContent = t;
+        row.appendChild(cb); row.appendChild(sp);
+        listBox.appendChild(row);
+      });
+    }
+    function selectedLines() {
+      var boxes = listBox ? listBox.querySelectorAll('input[type=checkbox]') : [];
+      var lines = [];
+      for (var i = 0; i < boxes.length; i++) {
+        if (boxes[i].checked) lines.push(boxes[i].value + ' => #' + headingId(boxes[i].value));
+      }
+      return lines.join('\n');
+    }
+    function btn(txt, bg, color) {
+      var b = document.createElement('button');
+      b.textContent = txt; b.type = 'button';
+      b.style.cssText = 'flex:1;border:0;border-radius:7px;padding:7px 4px;cursor:pointer;font:inherit;font-size:12px;font-weight:600;background:' + bg + ';color:' + color;
+      return b;
+    }
+
+    function build() {
+      if (document.querySelector('.wb-jump-picker')) return;
+      panel = document.createElement('div');
+      panel.className = 'wb-jump-picker';
+      panel.style.cssText = 'position:fixed;right:14px;bottom:58px;z-index:2147483000;font-family:inherit;font-size:13px;color:#0f172a';
+
+      var toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.textContent = '📑 选标题';
+      toggle.style.cssText = 'border:0;border-radius:20px;padding:9px 15px;cursor:pointer;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#4a6cf7;box-shadow:0 3px 12px rgba(74,108,247,.35)';
+
+      var card = document.createElement('div');
+      card.style.cssText = 'display:none;width:300px;max-height:60vh;margin-bottom:8px;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 8px 30px rgba(15,23,42,.18);overflow:hidden';
+
+      var head = document.createElement('div');
+      head.style.cssText = 'padding:10px 12px;border-bottom:1px solid #eef2f7;font-weight:700;font-size:13px';
+      head.textContent = '正文标题（勾选生成跳转目录）';
+      card.appendChild(head);
+
+      listBox = document.createElement('div');
+      listBox.style.cssText = 'padding:6px 8px;max-height:38vh;overflow:auto';
+      card.appendChild(listBox);
+
+      var row1 = document.createElement('div');
+      row1.style.cssText = 'display:flex;gap:6px;padding:8px 10px 4px';
+      var refresh = btn('🔄 刷新标题', '#eef2ff', '#3453d4');
+      refresh.onclick = function () { render(); flash('已同步正文最新标题'); };
+      var all = btn('全选', '#f1f5f9', '#334155');
+      all.onclick = function () { setAll(true); };
+      var none = btn('全不选', '#f1f5f9', '#334155');
+      none.onclick = function () { setAll(false); };
+      row1.appendChild(refresh); row1.appendChild(all); row1.appendChild(none);
+      card.appendChild(row1);
+
+      var row2 = document.createElement('div');
+      row2.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px';
+      var apply = btn('填入「跳转项」', '#4a6cf7', '#fff');
+      apply.onclick = function () {
+        var txt = selectedLines();
+        if (!txt) { flash('请先勾选至少一个标题'); return; }
+        var f = findItemsField();
+        if (f) { setNativeValue(f, txt); flash('已填入 ' + txt.split('\n').length + ' 项，保存后前台生效'); }
+        else { copyText(txt); flash('没定位到输入框，已复制，请手动粘贴到「跳转项」'); }
+      };
+      var cp = btn('复制结果', '#eef2ff', '#3453d4');
+      cp.onclick = function () { var txt = selectedLines(); if (!txt) { flash('请先勾选标题'); return; } copyText(txt); flash('已复制，可粘贴到「跳转项」'); };
+      row2.appendChild(apply); row2.appendChild(cp);
+      card.appendChild(row2);
+
+      msgEl = document.createElement('div');
+      msgEl.style.cssText = 'padding:0 10px 9px;font-size:12px;color:#0f766e;opacity:0;transition:opacity .2s';
+      card.appendChild(msgEl);
+
+      toggle.onclick = function () {
+        var open = card.style.display !== 'none';
+        card.style.display = open ? 'none' : 'block';
+        if (!open) render();
+      };
+
+      var wrap = document.createElement('div');
+      wrap.appendChild(card); wrap.appendChild(toggle);
+      panel.appendChild(wrap);
+      document.body.appendChild(panel);
+    }
+    function setAll(v) {
+      if (!listBox) return;
+      var boxes = listBox.querySelectorAll('input[type=checkbox]');
+      for (var i = 0; i < boxes.length; i++) boxes[i].checked = v;
+    }
+
+    function init() {
+      build();
+      // 编辑器是异步挂载的，标题初次扫描延迟一点
+      setTimeout(function () { if (listBox && !listBox.children.length) render(); }, 1500);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  })();
   </script>
 
   <!-- 网站访问密码门：验证通过后才调用 __wbStartCMS 启动写作后台 -->
