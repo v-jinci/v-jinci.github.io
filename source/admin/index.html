@@ -2683,7 +2683,7 @@
   <script>
   (function () {
     'use strict';
-    window.__WB_LINK_PICKER_V = 'v32';
+    window.__WB_LINK_PICKER_V = 'v33';
 
     var panel = null, listBox = null, msgEl = null, posts = [];
 
@@ -2704,27 +2704,47 @@
     function seed() {
       posts = (window.__WB_POSTS__ || []).slice();
     }
-    // 从 GitHub 公开仓库拉 source/_posts 目录，按文件名解析日期 + front-matter title
+    // 从 GitHub 拉文章列表。v33 修复：目录 API 不返回文件内容（content 为空），
+    // 旧版 title 永远解析失败 →「一点闲言碎语」显示成文件名「thoughts」，地址也错。
+    // 现改为：目录 API 只取文件名，再逐篇用单文件 API 拉内容（目录列表已证明 api.github.com
+    // 在用户环境可用；raw.githubusercontent 在国内常被墙，不用它），
+    // 解析 front-matter 的 permalink（真实地址）和 title（显示名）。
     function fetchLatest(cb) {
-      var api = 'https://api.github.com/repos/v-jinci/v-jinci.github.io/contents/source/_posts?ref=hexo-src';
-      fetch(api, { cache: 'no-store' })
+      var base = 'https://api.github.com/repos/v-jinci/v-jinci.github.io/contents/source/_posts';
+      fetch(base + '?ref=hexo-src', { cache: 'no-store' })
         .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
         .then(function (arr) {
-          var out = [];
-          arr.forEach(function (f) {
-            if (!/\.md$/i.test(f.name || '')) return;
-            var m = (f.name || '').match(/^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i);
-            if (!m) return;
-            var title = '';
-            try {
-              var txt = decodeURIComponent(escape(atob((f.content || '').replace(/\s/g, ''))));
-              var tm = txt.match(/^\s*title\s*:\s*["']?([^\n"']+)["']?\s*$/mi);
-              title = tm ? tm[1].trim() : m[4];
-            } catch (e) { title = m[4]; }
-            out.push({ label: title || m[4], value: '/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + (title || m[4]) + '/' });
+          var files = [];
+          (arr || []).forEach(function (f) {
+            if (/\.md$/i.test(f.name || '') && /^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i.test(f.name)) files.push(f.name);
           });
-          if (out.length) { posts = out; cb(true, out.length); }
-          else cb(false, 0);
+          if (!files.length) { cb(false, 0); return; }
+          function parseOne(name, txt) {
+            var m = name.match(/^(\d{4})-(\d{2})-(\d{2})-(.+)\.md$/i);
+            var title = '', perm = '';
+            var head = String(txt || '').split(/^---\s*$/m)[1] || '';
+            var tm = head.match(/^\s*title\s*:\s*["']?([^\n"']+)["']?\s*$/m);
+            if (tm) title = tm[1].trim();
+            var pm = head.match(/^\s*permalink\s*:\s*["']?([^\n"']+)["']?\s*$/m);
+            if (pm) perm = pm[1].trim().replace(/\/+$/, '');
+            var url = (perm || ('/' + m[1] + '/' + m[2] + '/' + m[3] + '/' + (title || m[4]))).replace(/\/+$/, '');
+            return { label: title || m[4], value: url + '/' };
+          }
+          var jobs = files.map(function (name) {
+            return fetch(base + '/' + encodeURIComponent(name) + '?ref=hexo-src', { cache: 'no-store' })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (j) {
+                var txt = '';
+                try { txt = decodeURIComponent(escape(atob(String((j && j.content) || '').replace(/\s/g, '')))); } catch (e) {}
+                return parseOne(name, txt);
+              })
+              .catch(function () { return null; });
+          });
+          return Promise.all(jobs).then(function (list) {
+            var out = list.filter(Boolean);
+            if (out.length) { posts = out; cb(true, out.length); }
+            else cb(false, 0);
+          });
         })
         .catch(function () { cb(false, 0); });
     }
