@@ -62,6 +62,9 @@
     [data-wb-tag]{display:inline-block;padding:2px 10px;border-radius:999px;background:#eef2ff;color:#4a6cf7;font-size:13px;margin:2px 4px 2px 0}
     [data-wb-jump]{padding:8px 12px;border-radius:8px;background:#f1f5f9;margin:8px 0}
     [data-wb-jump] a{display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:#4a6cf7;color:#fff;text-decoration:none}
+    [data-wb-postlink]{padding:8px 12px;border-radius:8px;background:#f1f5f9;margin:8px 0}
+    [data-wb-postlink] a{display:inline-block;padding:3px 10px;margin:2px;border-radius:6px;background:#4a6cf7;color:#fff;text-decoration:none}
+    [data-wb-postlink] a:hover{opacity:.85}
     [data-wb-tl]{border-left:2px solid #93c5fd;padding-left:14px;margin:8px 0}
     [data-wb-tl] .wb-tl-h{font-weight:600;color:#2563eb}
     [data-wb-video]{padding:10px;border:1px dashed #cbd5e1;border-radius:8px;margin:8px 0;color:#64748b;font-size:13px}
@@ -679,6 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
+      window.__WB_COMPONENTS_V = 'v34'; // 组件注册脚本标记（v34=站内链接注册修复+自定义样式）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1774,18 +1778,25 @@
           });
 
           /* ---- 10. 站内文章链接（v32：不再硬编码文章列表，改用和跳转目录一致的多行「链接项」。
-             文章再多也不怕——列表由「🔗 选文章」面板在线拉取，或手填任意 /文章地址/。 ---- */
+             文章再多也不怕——列表由「🔗 选文章」面板在线拉取，或手填任意 /文章地址/。
+             v34：修复注册失败——Sveltia 校验要求 htmlSelector 必须指名元素类型（如 a[…]、div[…]），
+             v32 的纯属性选择器 [data-wb-postlink] 未通过校验，组件整个被丢弃（菜单消失、旧链接变纯文字）。
+             pattern 同步改为无反向引用的两段备选，避免组号在 Sveltia 内部重组时错位。
+             并新增 链接颜色/字号/下划线 自定义字段（预览用内联 style，和彩色文字同一机制）。 ---- */
           safeReg({
             id: 'wb-postlink-html', label: '🔗 站内文章链接（可多条）', icon: 'link',
             // 兼容旧数据：老文章是单个 <a data-wb-postlink>；v32 起是 <div data-wb-postlink> 包多条
-            pattern: /<(div|a)\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/\1>/,
+            pattern: /<div\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/div>|<a\b[^>]*\bdata-wb-postlink\b[^>]*>[\s\S]*?<\/a>/,
             fields: [
-              { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' }
+              { name: 'items', label: '链接项：每行一条「显示文字 => /文章地址/」；推荐用下方「🔗 选文章」面板勾选后一键填入', widget: 'text', default: '' },
+              { name: 'color', label: '链接颜色（留空＝主题蓝；可填 #ff6600、red）', widget: 'string', required: false },
+              { name: 'size', label: '字号（留空＝默认；可填 16px、1.1em）', widget: 'string', required: false },
+              { name: 'deco', label: '下划线', widget: 'select', default: '', options: [{ label: '默认（无下划线）', value: '' }, { label: '带下划线', value: 'u' }, { label: '无下划线', value: 'n' }] }
             ],
             toBlock: function (d) { return buildPostLink(d).outerHTML; },
             fromBlock: function (m) { return postLinkFromHtml(m); },
             toPreview: function (d) { return buildPostLink(d).outerHTML; },
-            htmlSelector: '[data-wb-postlink]',
+            htmlSelector: 'a[data-wb-postlink],div[data-wb-postlink]',
             fromBlockHTML: function (n) { return postLinkFromNode(n); },
             toBlockHTML: function (d) { return buildPostLink(d); }
           });
@@ -2276,13 +2287,23 @@
       function buildPostLink(d) {
         d = d || {};
         var e = el('div', { 'data-wb-postlink': '1', 'class': 'wb-postlink' });
+        // v34：自定义 颜色/字号/下划线（内联 style，和彩色文字同一机制，预览可实时生效）
+        var st = '';
+        var color = String(d.color || '').trim();
+        var size = String(d.size || '').trim();
+        var deco = d.deco === 'u' ? 'underline' : (d.deco === 'n' ? 'none' : '');
+        if (color && (/^#[0-9a-fA-F]{3,8}$/.test(color) || /^[a-zA-Z]+$/.test(color) || /^rgb/i.test(color))) st += 'color:' + color + ';';
+        if (size && /^\d{1,4}(?:\.\d+)?(?:px|em|rem|%)$/.test(size)) st += 'font-size:' + size + ';';
+        if (deco) st += 'text-decoration:' + deco + ';';
         var added = 0;
         String(d.items || '').split(/\r?\n/).forEach(function (line) {
           line = (line || '').trim(); if (!line) return;
           var parts = line.split(/\s*=>\s*/);
           var label = (parts[0] || '').trim(); if (!label) return;
           var href = (parts[1] || '').trim() || '#';
-          e.appendChild(el('a', { 'href': href }, esc(label)));
+          var attrs = { 'href': href };
+          if (st) attrs['style'] = st;
+          e.appendChild(el('a', attrs, esc(label)));
           added++;
         });
         // 兼容旧版单选字段：items 为空但 post/text 有值（旧文章数据残留时仍能渲染）
@@ -2290,15 +2311,17 @@
           var url = d.post || POSTS[0].value, label = d.text || '';
           if (!label) { for (var i = 0; i < POSTS.length; i++) if (POSTS[i].value === url) { label = POSTS[i].label; break; } }
           if (!label) label = url;
-          e.appendChild(el('a', { 'href': url }, esc(label)));
+          var a2 = { 'href': url }; if (st) a2['style'] = st;
+          e.appendChild(el('a', a2, esc(label)));
           added++;
         }
-        if (!added) e.appendChild(el('a', { 'href': '#' }, '示例文章链接'));
+        if (!added) e.appendChild(el('a', st ? { 'href': '#', 'style': st } : { 'href': '#' }, '示例文章链接'));
         return e;
       }
-      // v32：从匹配到的 HTML / DOM 节点回读「链接项」多行文本（兼容旧 <a> 与新 <div> 两种结构）
+      // v34：从匹配到的 HTML / DOM 节点回读（兼容旧 <a> 与新 <div> 两种结构；同时读出自定义样式）
       function postLinkFromNode(n) {
-        if (!n) return { items: '' };
+        var o = { items: '', color: '', size: '', deco: '' };
+        if (!n) return o;
         var links = /^a$/i.test(n.tagName || '') ? [n] : n.querySelectorAll('a');
         var lines = [];
         for (var i = 0; i < links.length; i++) {
@@ -2307,7 +2330,15 @@
           var label = (links[i].textContent || '').trim() || href;
           lines.push(label + ' => ' + href);
         }
-        return { items: lines.join('\n') };
+        o.items = lines.join('\n');
+        var first = links[0];
+        if (first) {
+          o.color = styleVal(first, 'color') || '';
+          o.size = styleVal(first, 'font-size') || '';
+          var td = styleVal(first, 'text-decoration') || '';
+          o.deco = /underline/i.test(td) ? 'u' : (/none/i.test(td) ? 'n' : '');
+        }
+        return o;
       }
       function postLinkFromHtml(m) {
         var box = document.createElement('div');
