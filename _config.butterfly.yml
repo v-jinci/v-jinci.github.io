@@ -568,3 +568,20 @@ inject:
         #article-container ol.wb-steps>li{padding-left:38px}
       }
       </style>
+  bottom:
+    - |
+      <script>
+      /* v41: 「站内文章链接」胶囊点击新窗口打开（事件委托，兼容 pjax 切页和没有 target 的旧文章链接） */
+      (function () {
+        document.addEventListener('click', function (e) {
+          if (e.button !== 0) return;
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          var t = e.target;
+          if (!t || !t.closest) return;
+          var a = t.closest('.wb-postlink a');
+          if (!a) return;
+          e.preventDefault();
+          window.open(a.href, '_blank', 'noopener');
+        }, true);
+      })();
+      </script>

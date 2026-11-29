@@ -682,7 +682,7 @@
     (function () {
       var LOADED = [];
       window.__WB_BLOCK_LAYOUT_V = 'v27'; // 块组件「块宽度/排版对齐」标记，便于线上核对
-      window.__WB_COMPONENTS_V = 'v38'; // 组件注册脚本标记（v38=跳转目录同款样式挑选+颜色改胶囊底色）
+      window.__WB_COMPONENTS_V = 'v41'; // 组件注册脚本标记（v41=站内文章链接新窗口打开）
 
       function esc(s) {
         return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -2562,7 +2562,8 @@
           var parts = line.split(/\s*=>\s*/);
           var label = (parts[0] || '').trim(); if (!label) return;
           var href = (parts[1] || '').trim() || '#';
-          var attrs = { 'href': href };
+          // v41：站内文章链接统一新窗口打开
+          var attrs = { 'href': href, 'target': '_blank', 'rel': 'noopener' };
           if (st) attrs['style'] = st;
           e.appendChild(el('a', attrs, esc(label)));
           added++;
@@ -3083,7 +3084,7 @@
       if (!ed) return false;
       var html = '<div data-wb-postlink="1" class="wb-postlink">';
       sel.forEach(function (p) {
-        html += '<a href="' + esc(p.value) + '">' + esc(p.label) + '</a>';
+        html += '<a href="' + esc(p.value) + '" target="_blank" rel="noopener">' + esc(p.label) + '</a>';
       });
       html += '</div>';
       try {
